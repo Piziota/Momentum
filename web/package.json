@@ -1,0 +1,6 @@
+{
+  "name": "momentum-web",
+  "private": true,
+  "type": "module",
+  "description": "Browser build of Momentum. No dependencies and no build step — the browser loads these files as ES modules, and Tauri will wrap this same folder."
+}

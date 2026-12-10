@@ -254,7 +254,17 @@ One JSON file, written atomically. No cloud, no account, no telemetry:
 ~/Library/Application Support/Momentum/store.json
 ```
 
-### Getting it all back out
+### Windows and Linux
+
+The Mac app is SwiftUI and AppKit, so it cannot leave macOS. [`web/`](web/) is
+Momentum rebuilt for the browser — same capture parser, same data model, same
+`store.json` — which runs on Windows today with no install, and is the base for
+a native Windows build via Tauri. See [web/README.md](web/README.md).
+
+Export from the Mac app and import in the browser build (or the other way
+round): the file format is identical, so nothing is lost either way.
+
+## Getting it all back out
 
 **File → Export**, three ways:
 

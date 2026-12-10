@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Momentum</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>⚡</text></svg>">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand"><div class="mark">⚡</div><h1>Momentum</h1></div>
+      <div class="search">
+        <span style="color:var(--text-faint)">⌕</span>
+        <input id="search" type="search" placeholder="Search everything" autocomplete="off">
+      </div>
+      <nav id="nav"></nav>
+      <div class="sidebar-foot">
+        <button id="theme-btn" title="Switch bright / dark">◐</button>
+        <button id="import-btn" title="Open a store.json or an export">⬆</button>
+        <button id="export-btn" title="Export everything">⬇</button>
+        <span class="spacer"></span>
+        <button id="new-btn" class="btn" style="padding:5px 10px">+ New</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <div><h2 id="route-title">Today</h2><div class="sub" id="route-sub"></div></div>
+        <button class="btn" id="capture-btn">+ Quick capture <kbd>⌘K</kbd></button>
+      </div>
+      <div class="scroll" id="view"></div>
+    </main>
+  </div>
+
+  <input type="file" id="file-input" accept="application/json,.json" hidden>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
