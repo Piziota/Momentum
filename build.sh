@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 
 APP_NAME="Momentum"
 BUNDLE_ID="com.piyush.momentum"
-VERSION="1.0"
+VERSION="1.1"
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 ARCH="$(uname -m)"
 TARGET="${ARCH}-apple-macos13.0"

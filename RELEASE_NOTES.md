@@ -1,9 +1,12 @@
-Momentum is a native macOS personal manager for people running several things at
-once — built around one problem: things get forgotten, and deadlines slip past.
+Momentum is a personal manager for people running several things at once —
+built around one problem: things get forgotten, and deadlines slip past.
 
-## Install
+**New in 1.1: Momentum runs on Windows.** There is also a full export, so your
+data can leave the app whenever you want it to.
 
-1. Download `Momentum-1.0-macos.zip` below, unzip it, drag **Momentum.app** to
+## Install on macOS
+
+1. Download `Momentum-1.1-macos.zip` below, unzip it, drag **Momentum.app** to
    your **Applications** folder.
 2. Double-click it. macOS will say it *can't be opened because Apple cannot
    check it for malicious software* — click **Done**.
@@ -17,6 +20,25 @@ Command Line Tools and takes about a minute.
 
 Universal binary — runs natively on both Apple Silicon and Intel.
 Requires macOS 13 (Ventura) or later.
+
+## Install on Windows
+
+Download `Momentum_1.1.0_x64-setup.exe` below and run it. Windows will say
+**"Windows protected your PC"** — click **More info**, then **Run anyway**.
+
+That warning is SmartScreen, and it appears because the installer is not signed
+with a certificate, not because anything is wrong with it. A Windows
+code-signing certificate costs several hundred dollars a year, which is the
+same reason the Mac build is not notarized. `.msi` is there too if you prefer
+it or need to deploy it.
+
+Requires Windows 10 or later, 64-bit. About 1.3 MB.
+
+The Windows app is the same product built on a different foundation: the
+capture parser, the data model and the file format are shared, so an export
+from the Mac app opens in it with nothing lost, and the other way round.
+Reminders, the menu bar counter and the board, calendar and timeline views are
+macOS-only for now.
 
 ## What it does
 
@@ -35,6 +57,8 @@ Requires macOS 13 (Ventura) or later.
   `Data Viz exam on 20 Nov #uni !high` and it files itself, or pick the date
   and time from the capture box
 - **Bright and dark themes**, or follow the system
+- **Export everything** — a full JSON backup, a readable Markdown copy, or CSV
+  for a spreadsheet (⇧⌘E)
 
 ## Your data
 
