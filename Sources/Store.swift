@@ -315,6 +315,17 @@ final class AppStore: ObservableObject {
         tasks[i].resources = tasks[i].links.filter { $0.id != resourceID }
     }
 
+    func setResourceURL(_ itemID: UUID, _ resourceID: UUID, to url: String) {
+        guard let i = tasks.firstIndex(where: { $0.id == itemID }) else { return }
+        var list = tasks[i].links
+        guard let j = list.firstIndex(where: { $0.id == resourceID }) else { return }
+        let parsed = Resource.parse(url)
+        list[j].url = parsed.url
+        // A line pasted in here may carry a title too; keep the one already set.
+        if list[j].title.isEmpty, !parsed.title.isEmpty { list[j].title = parsed.title }
+        tasks[i].resources = list
+    }
+
     func renameResource(_ itemID: UUID, _ resourceID: UUID, to title: String) {
         guard let i = tasks.firstIndex(where: { $0.id == itemID }) else { return }
         var list = tasks[i].links

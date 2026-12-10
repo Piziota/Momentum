@@ -172,7 +172,7 @@ struct Resource: Identifiable, Codable, Hashable {
     var displayTitle: String {
         let t = title.trimmingCharacters(in: .whitespaces)
         if !t.isEmpty { return t }
-        guard let u = URL(string: normalizedURL) else { return url }
+        guard hasLink, let u = URL(string: normalizedURL) else { return url.isEmpty ? "Untitled" : url }
         let host = (u.host ?? url).replacingOccurrences(of: "www.", with: "")
         let last = u.pathComponents.last.flatMap { $0 == "/" ? nil : $0 } ?? ""
         let tidy = last.replacingOccurrences(of: "-", with: " ")
@@ -188,8 +188,62 @@ struct Resource: Identifiable, Codable, Hashable {
     /// People paste "github.com/x" as often as a full URL.
     var normalizedURL: String {
         let t = url.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty { return "" }
         if t.contains("://") { return t }
         return "https://" + t
+    }
+
+    /// Not every entry has a link. "Andrej Karpathy - LLMs course" is a note to
+    /// self about what to find, and it is kept as one rather than turned into a
+    /// dead link called "Andrej".
+    var hasLink: Bool { !url.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// Does this word look like somewhere you could actually go?
+    static func looksLikeURL(_ token: String) -> Bool {
+        let t = token.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty, !t.contains(" ") else { return false }
+        if t.contains("://") { return true }
+        if t.lowercased().hasPrefix("www.") { return true }
+        // host.tld, optionally with a path: the bit after the last dot in the
+        // host must read like a TLD, so "Chapter 4.1" and "e.g" do not qualify.
+        let host = t.split(separator: "/", maxSplits: 1).first.map(String.init) ?? t
+        let parts = host.split(separator: ".")
+        guard parts.count >= 2, let tld = parts.last, tld.count >= 2,
+              tld.allSatisfy({ $0.isLetter }), !(parts.first?.isEmpty ?? true) else { return false }
+        return true
+    }
+
+    /// Splits a pasted line into a link and a label, wherever the link sits.
+    ///
+    ///   "https://x.com/a Great intro"  -> url, title
+    ///   "Great intro https://x.com/a"  -> url, title
+    ///   "Andrej Karpathy - LLMs"       -> no url, the whole line is the title
+    ///
+    /// Newlines become spaces: pasting from a page often brings the title twice
+    /// on two lines, and a title with a newline in it renders badly everywhere.
+    static func parse(_ raw: String) -> (url: String, title: String) {
+        let flat = raw.replacingOccurrences(of: "\n", with: " ")
+                      .replacingOccurrences(of: "\r", with: " ")
+                      .trimmingCharacters(in: .whitespaces)
+        let tokens = flat.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        guard let i = tokens.firstIndex(where: { looksLikeURL($0) }) else {
+            return ("", collapse(tokens))
+        }
+        var rest = tokens
+        let url = rest.remove(at: i)
+        return (url, collapse(rest))
+    }
+
+    /// Pasting a page title often repeats it; keep one copy.
+    private static func collapse(_ tokens: [String]) -> String {
+        let joined = tokens.joined(separator: " ")
+        let half = joined.count / 2
+        if half > 3, joined.count % 2 == 1 {
+            let a = String(joined.prefix(half))
+            let b = String(joined.suffix(half))
+            if a == b, joined[joined.index(joined.startIndex, offsetBy: half)] == " " { return a }
+        }
+        return joined
     }
 }
 

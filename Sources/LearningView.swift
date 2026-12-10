@@ -178,15 +178,13 @@ struct TopicCard: View {
         .padding(.top, 2)
     }
 
-    /// "https://x.com/post  Great intro" — anything after the URL becomes the title,
-    /// so you can label a link in the same keystroke run without a second field.
+    /// A pasted line becomes a link plus a label, wherever the link sits in it —
+    /// and a line with no link in it at all is kept as a plain note.
     private func add() {
         let raw = newLink.trimmingCharacters(in: .whitespaces)
         guard !raw.isEmpty else { return }
-        let parts = raw.split(separator: " ", maxSplits: 1).map(String.init)
-        store.addResource(topic.id,
-                          url: parts.first ?? raw,
-                          title: parts.count > 1 ? parts[1] : "")
+        let parsed = Resource.parse(raw)
+        store.addResource(topic.id, url: parsed.url, title: parsed.title)
         newLink = ""
     }
 }
@@ -201,6 +199,8 @@ struct ResourceRow: View {
     @State private var hover = false
     @State private var renaming = false
     @State private var draftTitle = ""
+    @State private var settingURL = false
+    @State private var draftURL = ""
 
     var body: some View {
         HStack(spacing: 8) {
@@ -212,7 +212,12 @@ struct ResourceRow: View {
             .buttonStyle(.plain)
             .help(resource.done ? "Mark as not read" : "Mark as read")
 
-            if renaming {
+            if settingURL {
+                InlineField(placeholder: "Paste the link…", text: $draftURL, font: Theme.ui(12)) {
+                    store.setResourceURL(topicID, resource.id, to: draftURL)
+                    settingURL = false
+                }
+            } else if renaming {
                 InlineField(placeholder: "Title", text: $draftTitle, font: Theme.ui(12)) {
                     store.renameResource(topicID, resource.id, to: draftTitle)
                     renaming = false
@@ -225,10 +230,17 @@ struct ResourceRow: View {
                         .strikethrough(resource.done, color: Theme.textDim)
                         .lineLimit(1)
                     HStack(spacing: 5) {
-                        if !resource.host.isEmpty {
-                            Text(resource.host)
-                                .font(Theme.ui(10.5))
-                                .foregroundStyle(Theme.textFaint)
+                        if resource.hasLink {
+                            if !resource.host.isEmpty {
+                                Text(resource.host)
+                                    .font(Theme.ui(10.5))
+                                    .foregroundStyle(Theme.textFaint)
+                                    .lineLimit(1)
+                            }
+                        } else {
+                            Text("no link")
+                                .font(Theme.ui(10, .semibold))
+                                .foregroundStyle(Theme.amber)
                                 .lineLimit(1)
                         }
                         Text("· added " + DateFmt.dayMonth.string(from: resource.addedAt))
@@ -238,12 +250,16 @@ struct ResourceRow: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .onTapGesture { open() }
+                .onTapGesture { resource.hasLink ? open() : startSettingURL() }
 
                 Spacer(minLength: 0)
 
                 if hover {
-                    IconButton(icon: "arrow.up.right.square", help: "Open in your browser", size: 11) { open() }
+                    if resource.hasLink {
+                        IconButton(icon: "arrow.up.right.square", help: "Open in your browser", size: 11) { open() }
+                    } else {
+                        IconButton(icon: "link.badge.plus", help: "Add the link", size: 11) { startSettingURL() }
+                    }
                     IconButton(icon: "pencil", help: "Rename", size: 11) {
                         draftTitle = resource.title.isEmpty ? resource.displayTitle : resource.title
                         renaming = true
@@ -263,10 +279,19 @@ struct ResourceRow: View {
         .clipped()
         .onHoverSpring { hover = $0 }
         .contextMenu {
-            Button("Open in browser") { open() }
-            Button("Copy link") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(resource.normalizedURL, forType: .string)
+            if resource.hasLink {
+                Button("Open in browser") { open() }
+                Button("Copy link") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(resource.normalizedURL, forType: .string)
+                }
+                Button("Replace link…") { startSettingURL() }
+            } else {
+                Button("Add the link…") { startSettingURL() }
+            }
+            Button("Rename…") {
+                draftTitle = resource.title.isEmpty ? resource.displayTitle : resource.title
+                renaming = true
             }
             Button(resource.done ? "Mark as not read" : "Mark as read") {
                 store.toggleResource(topicID, resource.id)
@@ -277,7 +302,12 @@ struct ResourceRow: View {
     }
 
     private func open() {
-        guard let u = URL(string: resource.normalizedURL) else { return }
+        guard resource.hasLink, let u = URL(string: resource.normalizedURL) else { return }
         NSWorkspace.shared.open(u)
+    }
+
+    private func startSettingURL() {
+        draftURL = resource.url
+        settingURL = true
     }
 }

@@ -334,9 +334,8 @@ struct DetailView: View {
     private func addLink() {
         let raw = newLink.trimmingCharacters(in: .whitespaces)
         guard !raw.isEmpty else { return }
-        let parts = raw.split(separator: " ", maxSplits: 1).map(String.init)
-        store.addResource(item.id, url: parts.first ?? raw,
-                          title: parts.count > 1 ? parts[1] : "")
+        let parsed = Resource.parse(raw)
+        store.addResource(item.id, url: parsed.url, title: parsed.title)
         newLink = ""
     }
 

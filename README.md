@@ -128,6 +128,11 @@ so one line is enough:
 https://github.com/donnemartin/system-design-primer  The primer
 ```
 
+The link can sit anywhere in the line — before the label or after it. A line
+with no link in it at all is kept as a plain note, marked **no link**, so
+"Andrej Karpathy - LLMs course" stays readable instead of becoming a dead link
+called *Andrej*; add the URL later from the row or its right-click menu.
+
 Links can be marked read, renamed, copied, opened in your browser or removed.
 Each topic shows how many you have worked through and how many are still
 waiting, and the sidebar carries the unread count. Searching looks inside the
