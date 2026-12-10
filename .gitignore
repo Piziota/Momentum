@@ -11,3 +11,7 @@ build/
 *.dSYM/
 .swiftpm/
 *.xcuserdatad/
+
+# Tauri build output
+src-tauri/target/
+src-tauri/gen/

@@ -1,6 +1,7 @@
 import { Store, resourceDisplayTitle, resourceHost, resourceHasLink, resourceURL } from './store.js';
 import { parseCapture, parseResource } from './parser.js';
 import { seed } from './sample.js';
+import { isNative, openExternal, saveAs, openFile, onQuickCapture, storeLocation } from './platform.js';
 
 const store = new Store();
 let route = { kind: 'today' };
@@ -313,7 +314,7 @@ function resourceRow(t, r) {
   const title = el('div', 'res-title', resourceDisplayTitle(r));
   if (resourceHasLink(r)) {
     title.style.cursor = 'pointer';
-    title.onclick = () => window.open(resourceURL(r), '_blank', 'noopener');
+    title.onclick = () => openExternal(resourceURL(r));
   }
   body.append(title);
 
@@ -454,15 +455,12 @@ function toast(text) {
 
 // ---- import / export ----------------------------------------------------
 
-function exportStore() {
+async function exportStore() {
   const name = 'Momentum-' + new Date().toISOString().slice(0, 10) + '.json';
-  const blob = new Blob([store.exportJSON()], { type: 'application/json' });
-  const a = el('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(a.href);
-  toast('Exported ' + name);
+  try {
+    const where = await saveAs(name, store.exportJSON());
+    if (where) toast('Exported to ' + where);
+  } catch (e) { alert('Could not export:\n\n' + e); }
 }
 
 function importStore(file) {
@@ -487,16 +485,24 @@ function applyTheme(name) {
 applyTheme(localStorage.getItem(THEME_KEY)
   ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
 
-if (!store.load()) { seed(store); store.save(); }
+if (!(await store.load())) { seed(store); store.save(); }
 store.learningTopics.slice(0, 2).forEach((t) => openTopics.add(t.id));
 store.onChange(render);
+onQuickCapture(() => openCapture());
 
 $('#capture-btn').onclick = openCapture;
 $('#new-btn').onclick = openCapture;
 $('#theme-btn').onclick = () =>
   applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 $('#export-btn').onclick = exportStore;
-$('#import-btn').onclick = () => $('#file-input').click();
+storeLocation().then((p) => { $('#export-btn').title = 'Export everything · your data lives in ' + p; });
+$('#import-btn').onclick = async () => {
+  if (!isNative()) return $('#file-input').click();
+  try {
+    const text = await openFile();
+    if (text) toast('Loaded ' + store.importJSON(text) + ' tasks');
+  } catch (e) { alert('That file would not load:\n\n' + (e.message ?? e)); }
+};
 $('#file-input').onchange = (e) => { if (e.target.files[0]) importStore(e.target.files[0]); };
 $('#search').oninput = (e) => { query = e.target.value; render(); };
 

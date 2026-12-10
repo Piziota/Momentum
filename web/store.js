@@ -1,7 +1,8 @@
 // The data layer. Reads and writes exactly the Snapshot shape the Mac app
 // writes, so a store.json from either side loads in the other.
 
-const KEY = 'momentum.store';
+import { loadStore, saveStore, setAsideStore } from './platform.js';
+
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
   : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
       const r = Math.random() * 16 | 0;
@@ -32,20 +33,28 @@ export class Store {
 
   // ---- persistence -------------------------------------------------------
 
-  load() {
-    const raw = localStorage.getItem(KEY);
+  async load() {
+    const raw = await loadStore();
     if (!raw) return false;
     try { this.adopt(JSON.parse(raw)); return true; }
     catch (e) {
-      // Same guard as the Mac app: keep the unreadable copy instead of
-      // letting an empty app overwrite it.
-      localStorage.setItem(KEY + '.unreadable.' + Date.now(), raw);
-      console.error('Store would not parse; set aside a copy.', e);
+      // Same guard as the Mac app: keep the unreadable copy instead of letting
+      // an empty app be written straight over it.
+      const kept = await setAsideStore(raw);
+      console.error('Store would not parse; kept a copy at ' + kept, e);
+      this.loadFailed = kept ?? true;
       return false;
     }
   }
 
-  save() { localStorage.setItem(KEY, JSON.stringify(this.snapshot())); }
+  /** Saves are coalesced: typing a title should not write the file per keystroke. */
+  save() {
+    clearTimeout(this._saveTimer);
+    this._saveTimer = setTimeout(() => {
+      saveStore(JSON.stringify(this.snapshot()))
+        .catch((e) => console.error('Could not save', e));
+    }, 250);
+  }
 
   adopt(snap) {
     this.projects = snap.projects ?? [];
