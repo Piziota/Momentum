@@ -232,6 +232,7 @@ but the app has to be running.
 | ⌘N / ⌘⇧Space | New task / quick capture (inside the app) |
 | ⌘1 ⌘2 ⌘3 ⌘4 | Today / Upcoming / Learning / All |
 | ⌥⌘L ⌥⌘B ⌥⌘K ⌥⌘G | List / Board / Calendar / Timeline |
+| ⇧⌘E | Export a full backup |
 | ⌃⌘T | Switch bright / dark |
 | ⌘⇧D | Show completed |
 | ⌘↵ | Mark selected task done |
@@ -247,6 +248,18 @@ One JSON file, written atomically. No cloud, no account, no telemetry:
 ```
 ~/Library/Application Support/Momentum/store.json
 ```
+
+### Getting it all back out
+
+**File → Export**, three ways:
+
+| | |
+|---|---|
+| **Full Backup (JSON)** | Byte-for-byte the file the app reads. Copy it back into `~/Library/Application Support/Momentum/` and everything returns — tasks, projects, checkpoints, pages, links, tags, custom fields, dependencies. **⇧⌘E** |
+| **Readable Copy (Markdown)** | Everything, grouped by project, with checkpoints as checkboxes, links, notes and pages. For a notes app, or just for keeping. |
+| **Tasks for a Spreadsheet (CSV)** | One row per task, 17 columns, UTF-8 with a BOM so Excel reads accents properly. |
+
+The export is saved wherever you choose and revealed in Finder.
 
 **Momentum → Reveal Data File in Finder** opens it. Back it up by copying that file, or put the
 folder in iCloud Drive or Dropbox to sync it between Macs.
@@ -283,6 +296,7 @@ Sources/
   QuickAdd.swift         the capture palette
   NaturalLanguage.swift  the date/tag/priority parser
   Reminders.swift        notification scheduling
+  Export.swift           JSON / Markdown / CSV export and the save panel
   GlobalHotkey.swift     system-wide hotkey (Carbon) and window focusing
   App.swift              scenes, menu bar extra, menus and shortcuts
 tools/MakeIcon.swift     draws the app icon at build time

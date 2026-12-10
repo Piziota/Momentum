@@ -163,6 +163,18 @@ struct MomentumCommands: Commands {
                 .keyboardShortcut(.space, modifiers: [.command, .shift])
         }
 
+        // In the File menu, where "export" is looked for on a Mac.
+        CommandGroup(after: .saveItem) {
+            Menu("Export") {
+                ForEach(ExportFormat.allCases) { f in
+                    Button(f.label) { ExportPanel.run(f, store: store) }
+                }
+            }
+            .disabled(store.tasks.isEmpty && store.projects.isEmpty)
+            Button("Export Full Backup…") { ExportPanel.run(.json, store: store) }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+        }
+
         CommandMenu("Go") {
             Group {
                 Button("Today") { store.route = .today }.keyboardShortcut("1", modifiers: .command)
