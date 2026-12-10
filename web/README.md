@@ -47,14 +47,48 @@ full date parser, checkpoints, both themes, import and export.
 Not yet ported: the board, calendar and timeline views, task detail pages,
 reminders, and the menu-bar companion. Those need the native shell.
 
-## The next step
+## The native Windows app
 
-This folder is meant to be wrapped by [Tauri](https://tauri.app), which turns
-it into a real Windows `.exe` (and a Linux build) of about 10 MB, with a proper
-file on disk instead of `localStorage`, a global hotkey and native
-notifications. The UI is deliberately dependency-free so that wrapping it
-changes the storage layer and nothing else.
+`src-tauri/` wraps this folder as a real desktop app. The difference that
+matters is storage: the native build keeps a plain `store.json` in the OS
+app-data directory instead of `localStorage`, so your data survives clearing a
+browser and sits somewhere you can back up.
 
-One thing worth knowing before shipping a `.exe`: Windows SmartScreen warns on
-unsigned applications exactly as macOS Gatekeeper does, and a Windows
-code-signing certificate costs more per year than Apple's developer programme.
+| | Browser | Native |
+|---|---|---|
+| Data | `localStorage` | `%APPDATA%\Momentum\store.json` |
+| Import / export | File picker and download | Real open and save panels |
+| Quick capture | `Ctrl K` in the window | `Ctrl + Win + Space` anywhere |
+| Links | New tab | Your actual default browser |
+
+`web/platform.js` is the only file that knows which of the two it is in.
+Everything else calls the same functions and never finds out.
+
+### Getting the installer
+
+Builds run on a Windows runner in GitHub Actions, because a Windows `.exe`
+cannot sensibly be cross-compiled from a Mac.
+
+- **Actions → Desktop build → Run workflow** gives you `.msi` and `.exe`
+  installers as downloadable artifacts.
+- **Pushing a tag** like `v1.1` attaches them to a *draft* release, for you to
+  check and publish yourself.
+
+### Building it yourself
+
+Needs [Rust](https://rustup.rs) and, on Windows, the Microsoft C++ build tools.
+
+```
+cargo install tauri-cli --version "^2"
+cargo tauri build
+```
+
+Run `cargo tauri dev` for a live window while editing `web/`.
+
+### Signing
+
+The installers are unsigned, so Windows SmartScreen shows "Windows protected
+your PC" the first time: **More info → Run anyway**. This is the same wall
+macOS Gatekeeper puts up, and the fix is the same kind of money — a Windows
+code-signing certificate costs more per year than Apple's $99 programme.
+Nothing is wrong with the app; Microsoft has simply never seen it before.

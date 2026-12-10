@@ -261,8 +261,12 @@ Momentum rebuilt for the browser — same capture parser, same data model, same
 `store.json` — which runs on Windows today with no install, and is the base for
 a native Windows build via Tauri. See [web/README.md](web/README.md).
 
-Export from the Mac app and import in the browser build (or the other way
-round): the file format is identical, so nothing is lost either way.
+`src-tauri/` wraps that same folder into a real Windows app, built on a Windows
+runner by [the desktop workflow](.github/workflows/desktop.yml) — `.msi` and
+`.exe` installers, data in a plain `store.json`, and the capture hotkey.
+
+Export from the Mac app and import in either of them (or the other way round):
+the file format is identical, so nothing is lost in any direction.
 
 ## Getting it all back out
 
