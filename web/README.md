@@ -58,7 +58,7 @@ browser and sits somewhere you can back up.
 |---|---|---|
 | Data | `localStorage` | `%APPDATA%\Momentum\store.json` |
 | Import / export | File picker and download | Real open and save panels |
-| Quick capture | `Ctrl K` in the window | `Ctrl + Win + Space` anywhere |
+| Quick capture | `Ctrl K` in the window | `Ctrl + Shift + Space` anywhere, unless another app already uses it |
 | Links | New tab | Your actual default browser |
 
 `web/platform.js` is the only file that knows which of the two it is in.

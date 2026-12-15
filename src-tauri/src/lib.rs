@@ -86,14 +86,15 @@ pub fn run() {
 
     #[cfg(desktop)]
     {
-        use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
+        use tauri_plugin_global_shortcut::{
+            Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
+        };
 
         // The same gesture as the Mac app: bring the window up and start typing.
-        let capture = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SUPER), Code::Space);
+        // Not Ctrl+Win+Space: Windows keeps that for switching input language.
+        let capture = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
         builder = builder.plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcut(capture)
-                .expect("the capture shortcut should be valid")
                 .with_handler(move |app, shortcut, event| {
                     if event.state() != ShortcutState::Pressed || shortcut != &capture {
                         return;
@@ -106,6 +107,16 @@ pub fn run() {
                 })
                 .build(),
         );
+
+        // Registered here rather than on the plugin builder, where a shortcut that
+        // another app already holds is a fatal error. Losing the global shortcut
+        // should not stop Momentum from opening; Ctrl+K in the window still works.
+        builder = builder.setup(move |app| {
+            if let Err(e) = app.global_shortcut().register(capture) {
+                eprintln!("Could not register the capture shortcut: {e}");
+            }
+            Ok(())
+        });
     }
 
     builder
