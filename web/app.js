@@ -1,6 +1,7 @@
 import { Store, resourceDisplayTitle, resourceHost, resourceHasLink, resourceURL } from './store.js';
 import { parseCapture, parseResource } from './parser.js';
 import { seed } from './sample.js';
+import { icon } from './icons.js';
 import { isNative, openExternal, saveAs, openFile, onQuickCapture, storeLocation } from './platform.js';
 
 const store = new Store();
@@ -14,6 +15,13 @@ const el = (tag, cls, text) => {
   if (cls) n.className = cls;
   if (text !== undefined) n.textContent = text;
   return n;
+};
+const iconButton = (name, label, cls) => {
+  const b = el('button', cls);
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  b.append(icon(name));
+  return b;
 };
 
 // ---- formatting ---------------------------------------------------------
@@ -37,21 +45,30 @@ function dueLabel(t) {
 
 const dayMonth = (iso) => { const d = new Date(iso); return d.getDate() + ' ' + MON[d.getMonth()]; };
 const PRIO_COLOR = ['transparent', 'var(--blue)', 'var(--amber)', 'var(--red)'];
-const KIND_GLYPH = { task: '◻', project: '▣', event: '◆', learning: '▤', habit: '↻' };
+const KIND_ICON = { project: 'folder', event: 'star', learning: 'book', habit: 'repeat' };
 
 // ---- sidebar ------------------------------------------------------------
 
 function navRow({ glyph, dot, label, count, on, onClick }) {
   const b = el('button', 'row' + (on ? ' on' : ''));
   if (dot) { const d = el('div', 'dot'); d.style.background = dot; b.append(d); }
-  else b.append(el('span', 'glyph', glyph));
+  else b.append(icon(glyph));
   b.append(el('span', 'label', label));
   if (count) b.append(el('span', 'count', String(count)));
   b.onclick = onClick;
   return b;
 }
 
-function go(r) { route = r; query = ''; $('#search').value = ''; render(); }
+function go(r) {
+  route = r; query = ''; $('#search').value = '';
+  render();
+  // Only a change of page animates. render() also runs on every tick of a checkbox.
+  const view = $('#view');
+  view.scrollTop = 0;
+  view.classList.remove('enter');
+  void view.offsetWidth;
+  view.classList.add('enter');
+}
 
 function renderNav() {
   const nav = $('#nav');
@@ -59,13 +76,13 @@ function renderNav() {
   const is = (k, id) => route.kind === k && route.id === id;
 
   nav.append(
-    navRow({ glyph: '☀', label: 'Today', count: store.overdue.length + store.dueToday.length,
+    navRow({ glyph: 'today', label: 'Today', count: store.overdue.length + store.dueToday.length,
              on: is('today'), onClick: () => go({ kind: 'today' }) }),
-    navRow({ glyph: '▦', label: 'Upcoming', count: store.upcoming.length,
+    navRow({ glyph: 'calendar', label: 'Upcoming', count: store.upcoming.length,
              on: is('upcoming'), onClick: () => go({ kind: 'upcoming' }) }),
-    navRow({ glyph: '▤', label: 'Learning', count: store.unreadLinks,
+    navRow({ glyph: 'book', label: 'Learning', count: store.unreadLinks,
              on: is('learning'), onClick: () => go({ kind: 'learning' }) }),
-    navRow({ glyph: '≡', label: 'All tasks', count: store.openTasks.length,
+    navRow({ glyph: 'list', label: 'All tasks', count: store.openTasks.length,
              on: is('all'), onClick: () => go({ kind: 'all' }) }),
   );
 
@@ -84,7 +101,7 @@ function renderNav() {
     const t = store.tagNamed(v); go({ kind: 'tag', id: t.id });
   }));
   for (const t of store.tags) {
-    nav.append(navRow({ glyph: '#', label: t.name,
+    nav.append(navRow({ glyph: 'tag', label: t.name,
       count: store.openTasks.filter((x) => (x.tagIDs ?? []).includes(t.id)).length,
       on: is('tag', t.id), onClick: () => go({ kind: 'tag', id: t.id }) }));
   }
@@ -95,9 +112,8 @@ function startInline(what) { adding = what; renderNav(); setTimeout(() => $('.in
 
 function sectionHead(label, onAdd) {
   const h = el('div', 'nav-section');
-  h.append(el('span', null, label.toUpperCase()));
-  const b = el('button', null, '+');
-  b.title = 'Add a ' + label.toLowerCase().replace(/s$/, '');
+  h.append(el('span', null, label));
+  const b = iconButton('plus', 'Add a ' + label.toLowerCase().replace(/s$/, ''));
   b.onclick = onAdd;
   h.append(b);
   return h;
@@ -125,7 +141,8 @@ function taskRow(t) {
   prio.style.background = PRIO_COLOR[t.priority ?? 0];
   row.append(prio);
 
-  const check = el('button', 'check' + (store.isDone(t) ? ' done' : ''), '✓');
+  const check = iconButton('check', store.isDone(t) ? 'Mark not done' : 'Mark done',
+    'check' + (store.isDone(t) ? ' done' : ''));
   check.onclick = () => store.toggleDone(t.id);
   row.append(check);
 
@@ -133,20 +150,28 @@ function taskRow(t) {
   body.append(el('div', 'task-title', t.title));
 
   const meta = el('div', 'task-meta');
-  const add = (text, cls) => meta.append(el('span', 'chip' + (cls ? ' ' + cls : ''), text));
-  if (t.kind !== 'task') add(KIND_GLYPH[t.kind] + ' ' + t.kind);
-  if (t.projectID) add('▸ ' + store.projectName(t.projectID));
-  if (store.due(t)) add((store.isOverdue(t) ? '⚠ ' : '◷ ') + dueLabel(t), store.isOverdue(t) ? 'late' : null);
+  const add = (glyph, text, cls) => {
+    const c = el('span', 'chip' + (cls ? ' ' + cls : ''));
+    c.append(icon(glyph), text);
+    meta.append(c);
+  };
+  if (store.due(t)) add(store.isOverdue(t) ? 'alert' : 'clock', dueLabel(t), store.isOverdue(t) ? 'late' : null);
+  if (KIND_ICON[t.kind]) add(KIND_ICON[t.kind], t.kind[0].toUpperCase() + t.kind.slice(1));
+  if (t.projectID) {
+    const c = el('span', 'chip');
+    const d = el('span', 'dot');
+    d.style.background = store.projects.find((p) => p.id === t.projectID)?.colorHex;
+    c.append(d, store.projectName(t.projectID));
+    meta.append(c);
+  }
   const cps = t.checkpoints ?? [];
-  if (cps.length) add('✓ ' + cps.filter((c) => c.done).length + '/' + cps.length);
-  if (store.links(t).length) add('🔗 ' + store.links(t).length);
-  if (t.estimateHours) add('~' + t.estimateHours + 'h');
+  if (cps.length) add('steps', cps.filter((c) => c.done).length + '/' + cps.length);
+  if (store.links(t).length) add('link', String(store.links(t).length));
+  if (t.estimateHours) add('hourglass', t.estimateHours + 'h');
   for (const id of t.tagIDs ?? []) {
     const tag = store.tag(id);
     if (!tag) continue;
     const c = el('span', 'tagchip', tag.name);
-    c.style.background = tag.colorHex + '28';
-    c.style.color = tag.colorHex;
     meta.append(c);
   }
   if (meta.children.length) body.append(meta);
@@ -155,7 +180,8 @@ function taskRow(t) {
     const list = el('div', 'cps');
     for (const c of cps) {
       const r = el('div', 'cp' + (c.done ? ' done' : ''));
-      const box = el('button', 'box' + (c.done ? ' done' : ''), '✓');
+      const box = iconButton('check', c.done ? 'Mark step not done' : 'Mark step done',
+        'box' + (c.done ? ' done' : ''));
       box.onclick = () => store.toggleCheckpoint(t.id, c.id);
       r.append(box, el('span', null, c.title));
       list.append(r);
@@ -165,19 +191,22 @@ function taskRow(t) {
   row.append(body);
 
   const acts = el('div', 'task-actions');
-  const cp = el('button', null, '+✓');
-  cp.title = 'Add a checkpoint';
-  cp.onclick = () => { const v = prompt('Checkpoint'); if (v) store.addCheckpoint(t.id, v); };
-  const del = el('button', null, '🗑');
-  del.title = 'Delete';
-  del.onclick = () => { if (confirm('Delete "' + t.title + '"?')) store.remove(t.id); };
+  const cp = iconButton('steps', 'Add a checkpoint');
+  cp.onclick = async () => {
+    const v = await ask({ title: 'New checkpoint', input: '', placeholder: 'What is the next step?', ok: 'Add' });
+    if (v) store.addCheckpoint(t.id, v);
+  };
+  const del = iconButton('trash', 'Delete');
+  del.onclick = async () => {
+    if (await ask({ title: 'Delete “' + t.title + '”?', body: 'This can’t be undone.', ok: 'Delete', danger: true })) store.remove(t.id);
+  };
   acts.append(cp, del);
   row.append(acts);
   return row;
 }
 
 function taskList(items, emptyText) {
-  if (!items.length) return emptyState('✓', emptyText);
+  if (!items.length) return emptyState('check', emptyText);
   const card = el('div', 'card');
   items.forEach((t) => card.append(taskRow(t)));
   return card;
@@ -185,15 +214,19 @@ function taskList(items, emptyText) {
 
 function emptyState(glyph, text) {
   const e = el('div', 'empty');
-  e.append(el('div', 'big', glyph), el('div', null, text));
+  const big = el('div', 'big');
+  big.append(icon(glyph));
+  e.append(big, el('div', null, text));
   return e;
 }
 
-function sectionHeading(label, color) {
-  const h = el('div', 'section-head');
-  const s = el('span', null, label);
-  s.style.color = color;
-  h.append(s, el('div', 'line'));
+function sectionHeading(label, count, color) {
+  const h = el('h3', 'section-head', label);
+  if (count) {
+    const n = el('span', null, String(count));
+    n.style.color = color;
+    h.append(n);
+  }
   return h;
 }
 
@@ -208,31 +241,25 @@ function todayView(view) {
     { weekday: 'long', day: 'numeric', month: 'long' })));
 
   const over = store.overdue, today = store.dueToday;
-  const pill = el('div', 'pill ' + (over.length ? 'warn' : 'ok'),
-    over.length ? over.length + ' overdue' : 'Nothing due today');
-  view.append(pill);
 
-  const stats = el('div', 'stats');
-  const stat = (n, cap, color, glyph) => {
-    const s = el('div', 'stat');
-    const i = el('div', 'icon', glyph);
-    i.style.background = color + '26';
-    i.style.color = color;
-    const b = el('div');
-    b.append(el('div', 'n', String(n)), el('div', 'cap', cap));
-    s.append(i, b);
+  const stats = el('div', 'stats card');
+  const stat = (n, label, glyph, late) => {
+    const s = el('div', 'stat' + (late ? ' late' : ''));
+    const cap = el('div', 'cap');
+    cap.append(icon(glyph), label);
+    s.append(cap, el('div', 'n', String(n)));
     return s;
   };
   stats.append(
-    stat(today.length, 'Due today', 'var(--amber)', '☀'),
-    stat(over.length, 'Overdue', 'var(--red)', '⚠'),
-    stat(store.openTasks.length, 'Open', 'var(--accent)', '≡'),
-    stat(store.unreadLinks, 'Links to read', 'var(--violet)', '▤'),
+    stat(today.length, 'Due today', 'today'),
+    stat(over.length, 'Overdue', 'alert', over.length > 0),
+    stat(store.openTasks.length, 'Open', 'list'),
+    stat(store.unreadLinks, 'Links to read', 'book'),
   );
   view.append(stats);
 
-  if (over.length) { view.append(sectionHeading('⚠ OVERDUE', 'var(--red)')); view.append(taskList(over, '')); }
-  view.append(sectionHeading('☀ TODAY', 'var(--amber)'));
+  if (over.length) { view.append(sectionHeading('Overdue', over.length, 'var(--red)')); view.append(taskList(over, '')); }
+  view.append(sectionHeading('Today', today.length, 'var(--text-faint)'));
   view.append(taskList(today, over.length ? 'Nothing else due today.' : "Nothing is due — you're clear."));
 }
 
@@ -248,7 +275,7 @@ function learningView(view) {
       i.value = '';
     }
   };
-  paste.append(el('span', null, '＋'), i);
+  paste.append(icon('plus'), i);
   add.append(paste);
   view.append(add);
 
@@ -258,7 +285,7 @@ function learningView(view) {
     : store.learningTopics;
 
   if (!topics.length) {
-    view.append(emptyState('▤', 'No topics yet. Add one above, then paste links under it.'));
+    view.append(emptyState('book', 'No topics yet. Add one above, then paste links under it.'));
     return;
   }
   topics.forEach((t) => view.append(topicCard(t)));
@@ -267,21 +294,21 @@ function learningView(view) {
 function topicCard(t) {
   const card = el('div', 'card topic');
   const head = el('div', 'topic-head');
-  const caret = el('button', null, openTopics.has(t.id) ? '⌄' : '›');
-  caret.style.color = 'var(--text-faint)';
+  const caret = iconButton('chevron', openTopics.has(t.id) ? 'Hide links' : 'Show links',
+    'caret' + (openTopics.has(t.id) ? ' open' : ''));
   caret.onclick = () => {
     openTopics.has(t.id) ? openTopics.delete(t.id) : openTopics.add(t.id);
     render();
   };
   const links = store.links(t), unread = store.unread(t);
   head.append(caret, el('h3', null, t.title));
-  head.append(el('span', 'badge read', '✓ ' + (links.length - unread) + '/' + links.length));
+  head.append(el('span', 'badge read', (links.length - unread) + ' of ' + links.length + ' read'));
   if (unread) head.append(el('span', 'badge todo', unread + ' to read'));
   const spacer = el('span'); spacer.style.flex = '1';
-  const del = el('button', null, '🗑');
-  del.style.color = 'var(--text-faint)';
-  del.title = 'Delete this topic';
-  del.onclick = () => { if (confirm('Delete topic "' + t.title + '" and its links?')) store.remove(t.id); };
+  const del = iconButton('trash', 'Delete this topic', 'quiet');
+  del.onclick = async () => {
+    if (await ask({ title: 'Delete “' + t.title + '”?', body: 'Its links go with it. This can’t be undone.', ok: 'Delete', danger: true })) store.remove(t.id);
+  };
   head.append(spacer, del);
   card.append(head);
 
@@ -297,7 +324,7 @@ function topicCard(t) {
         i.value = '';
       }
     };
-    paste.append(el('span', null, '🔗'), i);
+    paste.append(icon('link'), i);
     card.append(paste);
   }
   return card;
@@ -305,8 +332,7 @@ function topicCard(t) {
 
 function resourceRow(t, r) {
   const row = el('div', 'res' + (r.done ? ' done' : ''));
-  const check = el('button', 'check' + (r.done ? ' done' : ''), '✓');
-  check.title = r.done ? 'Mark unread' : 'Mark read';
+  const check = iconButton('check', r.done ? 'Mark unread' : 'Mark read', 'check' + (r.done ? ' done' : ''));
   check.onclick = () => store.toggleResource(t.id, r.id);
   row.append(check);
 
@@ -327,22 +353,19 @@ function resourceRow(t, r) {
 
   const acts = el('div', 'task-actions');
   if (!resourceHasLink(r)) {
-    const addLink = el('button', null, '+🔗');
-    addLink.title = 'Add the link';
-    addLink.onclick = () => {
-      const v = prompt('Paste the link', '');
+    const addLink = iconButton('link', 'Add the link');
+    addLink.onclick = async () => {
+      const v = await ask({ title: 'Add the link', input: '', placeholder: 'https://', ok: 'Add' });
       if (v) { const p = parseResource(v); store.updateResource(t.id, r.id, { url: p.url }); }
     };
     acts.append(addLink);
   }
-  const ren = el('button', null, '✎');
-  ren.title = 'Rename';
-  ren.onclick = () => {
-    const v = prompt('Title', r.title || resourceDisplayTitle(r));
+  const ren = iconButton('pencil', 'Rename');
+  ren.onclick = async () => {
+    const v = await ask({ title: 'Rename link', input: r.title || resourceDisplayTitle(r), ok: 'Save' });
     if (v !== null) store.updateResource(t.id, r.id, { title: v });
   };
-  const del = el('button', null, '🗑');
-  del.title = 'Remove';
+  const del = iconButton('trash', 'Remove');
   del.onclick = () => store.removeResource(t.id, r.id);
   acts.append(ren, del);
   row.append(acts);
@@ -390,40 +413,95 @@ function render() {
   }
 }
 
+// ---- dialogs ------------------------------------------------------------
+
+/** A modal that removes itself however it is closed: Esc, a click outside, or close(). */
+function modal(cls) {
+  const box = el('dialog', cls + ' glass');
+  box.onclick = (e) => { if (e.target === box) box.close(); };
+  box.addEventListener('close', () => box.remove());
+  document.body.append(box);
+  return box;
+}
+
+/**
+ * Stands in for alert(), confirm() and prompt(). Tauri replaces confirm() with an
+ * async version, so `if (confirm(…))` is always true there and deletes unasked.
+ * Resolves to the text, or true when there is no input; null when dismissed.
+ */
+function ask({ title, body, input, placeholder = '', ok = 'OK', danger = false, cancel = true }) {
+  return new Promise((resolve) => {
+    const box = modal('ask');
+    // The first answer is the only one: a promise ignores any later resolve().
+    const answer = (v) => { resolve(v); box.close(); box.remove(); };
+    const form = el('form');
+    form.append(el('h3', null, title));
+    if (body) form.append(el('p', null, body));
+    let field;
+    if (input !== undefined) {
+      field = el('input');
+      field.value = input;
+      field.placeholder = placeholder;
+      field.setAttribute('aria-label', title);
+      form.append(field);
+    }
+    const acts = el('div', 'ask-actions');
+    const yes = el('button', 'btn' + (danger ? ' danger' : ''), ok);
+    if (cancel) {
+      const no = el('button', 'btn ghost', 'Cancel');
+      no.type = 'button';
+      no.onclick = () => answer(null);
+      acts.append(no);
+    }
+    acts.append(yes);
+    form.append(acts);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      answer(field ? field.value.trim() : true);
+    };
+    box.addEventListener('close', () => resolve(null));
+    box.append(form);
+    box.showModal();
+    (field ?? yes).focus();
+    field?.select();
+  });
+}
+
+const tell = (title, body) => ask({ title, body, cancel: false });
+
 // ---- quick capture ------------------------------------------------------
 
 function openCapture() {
-  const scrim = el('div', 'scrim');
-  const box = el('div', 'capture');
+  if ($('dialog[open]')) return;
+  const box = modal('capture');
   const input = el('input');
-  input.placeholder = 'What needs doing?  (try "Submit report fri 5pm #urgent !high")';
+  input.placeholder = 'What needs doing?';
+  input.setAttribute('aria-label', 'Quick capture');
   const hints = el('div', 'hints');
   const legend = el('div', 'legend');
-  legend.innerHTML = '<kbd>#tag</kbd> <kbd>@project</kbd> <kbd>!high</kbd> <kbd>~2h</kbd> ' +
-                     'dates like <kbd>fri 5pm</kbd>, <kbd>24th Nov</kbd>, <kbd>in 3 days</kbd> · ' +
-                     '<kbd>Enter</kbd> to add, <kbd>Esc</kbd> to close';
+  legend.innerHTML = '<span>Add <kbd>#tag</kbd> <kbd>@project</kbd> <kbd>!high</kbd> <kbd>~2h</kbd> <kbd>fri 5pm</kbd></span>' +
+                     '<span><kbd>Enter</kbd> to add</span>';
   box.append(input, hints, legend);
-  scrim.append(box);
-  document.body.append(scrim);
+  box.showModal();
   input.focus();
 
   const preview = () => {
     const p = parseCapture(input.value);
     hints.replaceChildren();
     if (p.due) {
-      const h = el('span', 'hint date', '◷ ' + p.due.toLocaleString(undefined,
+      const h = el('span', 'hint date', p.due.toLocaleString(undefined,
         { weekday: 'short', day: 'numeric', month: 'short',
           ...(p.due.getHours() || p.due.getMinutes() ? { hour: '2-digit', minute: '2-digit' } : {}) }));
       hints.append(h);
     }
     p.hints.forEach((t) => hints.append(el('span', 'hint', t)));
-    if (p.title) hints.append(el('span', 'hint', '“' + p.title + '”'));
+    if (p.title) hints.prepend(el('span', 'hint title', p.title));
+    if (!hints.children.length) hints.append(el('span', 'example', 'Try “Submit report fri 5pm #urgent !high”'));
   };
 
-  const close = () => scrim.remove();
+  const close = () => box.close();
   input.oninput = preview;
   input.onkeydown = (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
     if (e.key !== 'Enter' || !input.value.trim()) return;
     const p = parseCapture(input.value);
     if (!p.title) return;
@@ -443,12 +521,12 @@ function openCapture() {
     toast('Added “' + p.title + '”');
     close();
   };
-  scrim.onclick = (e) => { if (e.target === scrim) close(); };
   preview();
 }
 
 function toast(text) {
-  const t = el('div', 'toast', text);
+  const t = el('div', 'toast glass', text);
+  t.setAttribute('role', 'status');
   document.body.append(t);
   setTimeout(() => t.remove(), 2200);
 }
@@ -460,40 +538,44 @@ async function exportStore() {
   try {
     const where = await saveAs(name, store.exportJSON());
     if (where) toast('Exported to ' + where);
-  } catch (e) { alert('Could not export:\n\n' + e); }
+  } catch (e) { tell('Could not export', String(e)); }
 }
 
 function importStore(file) {
   const r = new FileReader();
   r.onload = () => {
     try { toast('Loaded ' + store.importJSON(r.result) + ' tasks'); }
-    catch (e) { alert('That file would not load:\n\n' + e.message); }
+    catch (e) { tell('That file would not load', e.message); }
   };
   r.readAsText(file);
 }
 
 // ---- theme --------------------------------------------------------------
 
-const THEME_KEY = 'momentum.theme';
-function applyTheme(name) {
-  document.documentElement.dataset.theme = name;
-  localStorage.setItem(THEME_KEY, name);
-}
+// White unless someone picks dark. The key is new because the old one was written
+// on every launch, so it holds the system's theme rather than anyone's choice.
+const THEME_KEY = 'momentum.appearance';
+function applyTheme(name) { document.documentElement.dataset.theme = name; }
 
 // ---- boot ---------------------------------------------------------------
 
-applyTheme(localStorage.getItem(THEME_KEY)
-  ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+applyTheme(localStorage.getItem(THEME_KEY) ?? 'light');
 
 if (!(await store.load())) { seed(store); store.save(); }
 store.learningTopics.slice(0, 2).forEach((t) => openTopics.add(t.id));
 store.onChange(render);
 onQuickCapture(() => openCapture());
 
+document.querySelectorAll('[data-icon]').forEach((n) => n.prepend(icon(n.dataset.icon)));
+if (/Mac/.test(navigator.platform)) $('#capture-key').textContent = '⌘K';
+
+$('#view').onscroll = (e) => e.target.parentElement.classList.toggle('scrolled', e.target.scrollTop > 6);
 $('#capture-btn').onclick = openCapture;
-$('#new-btn').onclick = openCapture;
-$('#theme-btn').onclick = () =>
-  applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+$('#theme-btn').onclick = () => {
+  const name = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  localStorage.setItem(THEME_KEY, name);
+  applyTheme(name);
+};
 $('#export-btn').onclick = exportStore;
 storeLocation().then((p) => { $('#export-btn').title = 'Export everything · your data lives in ' + p; });
 $('#import-btn').onclick = async () => {
@@ -501,7 +583,7 @@ $('#import-btn').onclick = async () => {
   try {
     const text = await openFile();
     if (text) toast('Loaded ' + store.importJSON(text) + ' tasks');
-  } catch (e) { alert('That file would not load:\n\n' + (e.message ?? e)); }
+  } catch (e) { tell('That file would not load', String(e.message ?? e)); }
 };
 $('#file-input').onchange = (e) => { if (e.target.files[0]) importStore(e.target.files[0]); };
 $('#search').oninput = (e) => { query = e.target.value; render(); };
