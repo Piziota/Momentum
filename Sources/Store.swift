@@ -8,9 +8,25 @@ final class AppStore: ObservableObject {
     @Published var projects: [Project] = []
     @Published var tasks: [Item] = []
     @Published var tags: [Tag] = []
+    @Published var documents: [DocItem] = []
 
     // MARK: UI state (not persisted beyond defaults)
-    @Published var route: Route = .today
+    @Published var route: Route = .today {
+        // Leaving a document locks it again.
+        didSet {
+            if case .document(let id) = oldValue, route != oldValue, openDoc?.id == id { closeDoc() }
+        }
+    }
+
+    // MARK: Documents (not persisted)
+    /// The document on screen. A protected one's key lives here, in memory only.
+    @Published var openDoc: OpenDoc? = nil
+    @Published var newDocumentOpen: Bool = false
+    /// The newest text in the editor. Not @Published: typing must not redraw the app.
+    var docDraft = ""
+    var docDirty = false
+    var docSaveWork: DispatchWorkItem?
+    var pinFailures: [String: (count: Int, until: Date)] = [:]
     @Published var mode: ViewMode = .list
     @Published var selectedTaskID: UUID? = nil
     @Published var search: String = ""
@@ -68,9 +84,10 @@ final class AppStore: ObservableObject {
         Publishers.MergeMany(
             $projects.map { _ in () }.eraseToAnyPublisher(),
             $tasks.map { _ in () }.eraseToAnyPublisher(),
-            $tags.map { _ in () }.eraseToAnyPublisher()
+            $tags.map { _ in () }.eraseToAnyPublisher(),
+            $documents.map { _ in () }.eraseToAnyPublisher()
         )
-        .dropFirst(3)
+        .dropFirst(4)
         .sink { [weak self] _ in self?.save() }
         .store(in: &bag)
     }
@@ -83,6 +100,7 @@ final class AppStore: ObservableObject {
         case "upcoming": route = .upcoming
         case "all": route = .all
         case "learning": route = .learning
+        case "documents": route = .documents
         default: break
         }
         if let m = env["MOMENTUM_MODE"], let mode = ViewMode(rawValue: m) { self.mode = mode }
@@ -97,7 +115,7 @@ final class AppStore: ObservableObject {
     func load() {
         guard let data = try? Data(contentsOf: Self.storeURL) else { return }
         let dec = JSONDecoder()
-        dec.dateDecodingStrategy = .iso8601
+        dec.dateDecodingStrategy = .momentum
         guard let snap = try? dec.decode(Snapshot.self, from: data) else {
             // The file exists but will not decode. Returning here would leave the
             // app empty, and the sample data would then be written straight over
@@ -114,12 +132,14 @@ final class AppStore: ObservableObject {
         projects = snap.projects
         tasks = snap.tasks
         tags = snap.tags
+        documents = snap.documents ?? []
         seeded = snap.seeded
     }
 
     func save(now: Bool = false) {
         saveWork?.cancel()
-        let snap = Snapshot(version: 1, projects: projects, tasks: tasks, tags: tags, seeded: true)
+        let snap = Snapshot(version: 1, projects: projects, tasks: tasks, tags: tags, seeded: true,
+                            documents: documents)
         let work = DispatchWorkItem { [snap] in
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -220,6 +240,8 @@ final class AppStore: ObservableObject {
             out = tasks
         case .learning:
             out = tasks.filter { $0.category == .learning }
+        case .documents, .document:
+            out = []
         case .project(let id):
             out = tasks.filter { $0.projectID == id }
         case .tag(let id):
@@ -264,6 +286,7 @@ final class AppStore: ObservableObject {
         case .upcoming: return "Upcoming"
         case .all: return "All tasks"
         case .learning: return "Learning"
+        case .documents, .document: return "Documents"
         case .project(let id): return project(id)?.name ?? "Project"
         case .tag(let id): return "#" + (tag(id)?.name ?? "tag")
         }
@@ -275,6 +298,7 @@ final class AppStore: ObservableObject {
         case .upcoming: return Theme.blue
         case .all: return Theme.textDim
         case .learning: return Theme.violet
+        case .documents, .document: return Theme.teal
         case .project(let id): return project(id)?.color ?? Theme.accent
         case .tag(let id): return tag(id)?.color ?? Theme.accent
         }

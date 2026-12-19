@@ -339,6 +339,24 @@ struct Item: Identifiable, Codable, Hashable {
     }
 }
 
+// MARK: - Documents
+
+/// A note kept for its own sake. With a PIN its text lives only in `cipher`
+/// (see Vault.swift) and `body` is absent; the title always stays readable.
+struct DocItem: Identifiable, Codable, Hashable {
+    /// A string, not a UUID: the id is bound into the encryption, so it must
+    /// keep exactly the spelling it was written with. Swift's UUID upper-cases
+    /// it, and the Windows app writes lower case.
+    var id: String = UUID().uuidString.lowercased()
+    var title: String = ""
+    var body: String? = ""
+    var cipher: DocCipher? = nil
+    var createdAt: Date = Date()
+    var updatedAt: Date = Date()
+
+    var isProtected: Bool { cipher != nil }
+}
+
 // MARK: - Routing
 
 enum Route: Hashable {
@@ -346,8 +364,17 @@ enum Route: Hashable {
     case upcoming
     case all
     case learning
+    case documents
+    case document(String)
     case project(UUID)
     case tag(UUID)
+
+    var isDocuments: Bool {
+        switch self {
+        case .documents, .document: return true
+        default: return false
+        }
+    }
 }
 
 enum ViewMode: String, CaseIterable, Identifiable {
@@ -393,4 +420,27 @@ struct Snapshot: Codable {
     var tasks: [Item] = []
     var tags: [Tag] = []
     var seeded: Bool = false
+    /// Optional so stores written before Documents existed still decode.
+    var documents: [DocItem]? = nil
+}
+
+extension JSONDecoder.DateDecodingStrategy {
+    /// ISO 8601 with or without fractional seconds. The Windows app writes
+    /// "2026-12-19T21:42:56.613Z", which plain .iso8601 rejects, and one bad
+    /// date makes the whole store unreadable.
+    static let momentum = custom { decoder in
+        let container = try decoder.singleValueContainer()
+        let text = try container.decode(String.self)
+        if let d = ISO8601Flex.plain.date(from: text) ?? ISO8601Flex.fractional.date(from: text) { return d }
+        throw DecodingError.dataCorruptedError(in: container, debugDescription: "Not an ISO 8601 date: \(text)")
+    }
+}
+
+private enum ISO8601Flex {
+    static let plain = ISO8601DateFormatter()
+    static let fractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
 }

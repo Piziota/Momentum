@@ -1,7 +1,9 @@
 # Builds the Windows (and Linux) desktop app from web/ + src-tauri/.
 #
-# There is no macOS job here on purpose: the Mac app is the native SwiftUI one
-# in Sources/, and shipping a second, worse Mac build would only confuse people.
+# There is no macOS release build here on purpose: the Mac app is the native
+# SwiftUI one in Sources/, built with ./build.sh on a Mac. The mac-check job only
+# proves it compiles, and that a store and a PIN-locked document written by the
+# Windows app open on the Mac, and back.
 #
 # Run it by hand from the Actions tab to get installers as artifacts, or push a
 # tag like v1.1 to have them attached to a DRAFT release for you to check and
@@ -70,3 +72,22 @@ jobs:
             src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
           retention-days: 30
+
+  mac-check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile the Mac app
+        run: bash build.sh --no-install
+
+      - name: Open Windows data on the Mac, and Mac data on Windows
+        run: |
+          mkdir -p build/check
+          node tools/check/make-fixtures.mjs build/check
+          swiftc -parse-as-library -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
+            -framework SwiftUI -framework AppKit -framework UserNotifications -framework Carbon \
+            -o build/check/momentum-check \
+            tools/check/MomentumCheck.swift $(ls Sources/*.swift | grep -v '/App.swift$')
+          build/check/momentum-check build/check
+          node tools/check/check-mac-output.mjs build/check

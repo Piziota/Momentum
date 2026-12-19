@@ -24,6 +24,7 @@ export class Store {
     this.projects = [];
     this.tasks = [];
     this.tags = [];
+    this.documents = [];
     this.seeded = false;
     this.listeners = [];
   }
@@ -63,12 +64,13 @@ export class Store {
       notes: '', priority: 0, kind: 'task', status: 'backlog', ...t,
     }));
     this.tags = snap.tags ?? [];
+    this.documents = snap.documents ?? [];
     this.seeded = snap.seeded ?? false;
   }
 
   snapshot() {
     return { version: 1, projects: this.projects, tasks: this.tasks,
-             tags: this.tags, seeded: this.seeded };
+             tags: this.tags, documents: this.documents, seeded: this.seeded };
   }
 
   /** The exact bytes the Mac app writes, so this doubles as a backup. */
@@ -137,6 +139,31 @@ export class Store {
     this.touch();
   }
 
+  /** Anything due that day, or with a checkpoint due that day. */
+  tasksOn(day) {
+    const key = day.toDateString();
+    const on = (iso) => !!iso && new Date(iso).toDateString() === key;
+    return this.tasks.filter((t) => on(t.due) || (t.checkpoints ?? []).some((c) => on(c.due)))
+      .sort((a, b) => (this.due(a) ?? Infinity) - (this.due(b) ?? Infinity));
+  }
+
+  /** Moves the date, keeps the time of day, and carries a start date along with it. */
+  moveTo(id, day) {
+    const t = this.tasks.find((x) => x.id === id);
+    if (!t) return;
+    const old = this.due(t);
+    const due = new Date(day);
+    due.setHours(old?.getHours() ?? 18, old?.getMinutes() ?? 0, 0, 0);
+    if (t.start && old) {
+      const s = new Date(t.start);
+      // Same clock time on both, so rounding only absorbs a daylight-saving hour.
+      s.setDate(s.getDate() + Math.round((due - old) / 864e5));
+      t.start = s.toISOString();
+    }
+    t.due = due.toISOString();
+    this.touch();
+  }
+
   remove(id) {
     this.tasks = this.tasks.filter((t) => t.id !== id);
     this.tasks.forEach((t) => { t.dependsOn = (t.dependsOn ?? []).filter((d) => d !== id); });
@@ -194,6 +221,36 @@ export class Store {
     this.tags.push(t);
     this.touch();
     return t;
+  }
+
+  // ---- documents ---------------------------------------------------------
+  // { id, title, createdAt, updatedAt } plus either body (plain text) or
+  // cipher (see vault.js) when it is PIN-protected. The title stays readable.
+
+  document(id) { return this.documents.find((d) => d.id === id); }
+  get documentsByDate() {
+    return [...this.documents].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  addDocument(fields) {
+    const now = new Date().toISOString();
+    const d = { id: uuid(), title: '', body: '', createdAt: now, updatedAt: now, ...fields };
+    this.documents.unshift(d);
+    this.touch();
+    return d;
+  }
+
+  /** A field set to undefined is removed. quiet saves without redrawing, for typing. */
+  updateDocument(id, fields, quiet = false) {
+    const d = this.document(id);
+    if (!d) return;
+    for (const [k, v] of Object.entries(fields)) { if (v === undefined) delete d[k]; else d[k] = v; }
+    if (quiet) this.save(); else this.touch();
+  }
+
+  removeDocument(id) {
+    this.documents = this.documents.filter((d) => d.id !== id);
+    this.touch();
   }
 
   // ---- learning ----------------------------------------------------------
