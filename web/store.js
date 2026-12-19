@@ -137,6 +137,31 @@ export class Store {
     this.touch();
   }
 
+  /** Anything due that day, or with a checkpoint due that day. */
+  tasksOn(day) {
+    const key = day.toDateString();
+    const on = (iso) => !!iso && new Date(iso).toDateString() === key;
+    return this.tasks.filter((t) => on(t.due) || (t.checkpoints ?? []).some((c) => on(c.due)))
+      .sort((a, b) => (this.due(a) ?? Infinity) - (this.due(b) ?? Infinity));
+  }
+
+  /** Moves the date, keeps the time of day, and carries a start date along with it. */
+  moveTo(id, day) {
+    const t = this.tasks.find((x) => x.id === id);
+    if (!t) return;
+    const old = this.due(t);
+    const due = new Date(day);
+    due.setHours(old?.getHours() ?? 18, old?.getMinutes() ?? 0, 0, 0);
+    if (t.start && old) {
+      const s = new Date(t.start);
+      // Same clock time on both, so rounding only absorbs a daylight-saving hour.
+      s.setDate(s.getDate() + Math.round((due - old) / 864e5));
+      t.start = s.toISOString();
+    }
+    t.due = due.toISOString();
+    this.touch();
+  }
+
   remove(id) {
     this.tasks = this.tasks.filter((t) => t.id !== id);
     this.tasks.forEach((t) => { t.dependsOn = (t.dependsOn ?? []).filter((d) => d !== id); });

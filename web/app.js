@@ -1,4 +1,4 @@
-import { Store, resourceDisplayTitle, resourceHost, resourceHasLink, resourceURL } from './store.js';
+import { Store, startOfDay, resourceDisplayTitle, resourceHost, resourceHasLink, resourceURL } from './store.js';
 import { parseCapture, parseResource } from './parser.js';
 import { seed } from './sample.js';
 import { icon } from './icons.js';
@@ -78,7 +78,9 @@ function renderNav() {
   nav.append(
     navRow({ glyph: 'today', label: 'Today', count: store.overdue.length + store.dueToday.length,
              on: is('today'), onClick: () => go({ kind: 'today' }) }),
-    navRow({ glyph: 'calendar', label: 'Upcoming', count: store.upcoming.length,
+    navRow({ glyph: 'calendar', label: 'Calendar',
+             on: is('calendar'), onClick: () => go({ kind: 'calendar' }) }),
+    navRow({ glyph: 'upcoming', label: 'Upcoming', count: store.upcoming.length,
              on: is('upcoming'), onClick: () => go({ kind: 'upcoming' }) }),
     navRow({ glyph: 'book', label: 'Learning', count: store.unreadLinks,
              on: is('learning'), onClick: () => go({ kind: 'learning' }) }),
@@ -136,6 +138,7 @@ function inlineField(placeholder, commit) {
 
 function taskRow(t) {
   const row = el('div', 'task' + (store.isDone(t) ? ' done' : ''));
+  if (route.kind === 'calendar' && !query) dragTask(row, t);
 
   const prio = el('div', 'prio');
   prio.style.background = PRIO_COLOR[t.priority ?? 0];
@@ -258,9 +261,156 @@ function todayView(view) {
   );
   view.append(stats);
 
-  if (over.length) { view.append(sectionHeading('Overdue', over.length, 'var(--red)')); view.append(taskList(over, '')); }
-  view.append(sectionHeading('Today', today.length, 'var(--text-faint)'));
-  view.append(taskList(today, over.length ? 'Nothing else due today.' : "Nothing is due — you're clear."));
+  const lists = el('div');
+  if (over.length) lists.append(sectionHeading('Overdue', over.length, 'var(--red)'), taskList(over, ''));
+  lists.append(sectionHeading('Today', today.length, 'var(--text-faint)'),
+    taskList(today, over.length ? 'Nothing else due today.' : "Nothing is due — you're clear."));
+  const cols = el('div', 'today-cols');
+  cols.append(lists, miniMonth());
+  view.append(cols);
+}
+
+// ---- calendar -----------------------------------------------------------
+
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const sameDay = (a, b) => a.toDateString() === b.toDateString();
+const longDay = (d) => d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+
+// 0 is Sunday. Where a week starts depends on the region, so ask.
+const locale = new Intl.Locale(navigator.language);
+const WEEK_START = ((locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 1) % 7;
+
+let calDay = startOfDay(new Date());    // the selected day
+let calMonth = calDay;      // any day in the month on show
+
+function showDay(d) { calDay = calMonth = startOfDay(d); }
+
+/** Whole weeks covering the month, so the first and last rows borrow from its neighbours. */
+function monthDays() {
+  const first = new Date(calMonth.getFullYear(), calMonth.getMonth(), 1);
+  const lead = (first.getDay() - WEEK_START + 7) % 7;
+  const length = new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 0).getDate();
+  return Array.from({ length: Math.ceil((lead + length) / 7) * 7 }, (_, i) => addDays(first, i - lead));
+}
+
+function monthHead(cls) {
+  const h = el('div', cls);
+  h.append(el('h3', null, calMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })));
+  const shift = (name, label, n) => {
+    const b = iconButton('chevron', label, name);
+    b.onclick = () => {
+      calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + n, 1);
+      render();
+      $('#view .' + name).focus();
+    };
+    return b;
+  };
+  const now = el('button', 'btn ghost', 'Today');
+  now.onclick = () => { showDay(new Date()); render(); };
+  h.append(now, shift('prev', 'Previous month', -1), shift('next', 'Next month', 1));
+  return h;
+}
+
+function weekdayRow() {
+  return Array.from({ length: 7 }, (_, i) => el('div', 'weekday', DAY[(WEEK_START + i) % 7]));
+}
+
+function dayClasses(d) {
+  return (sameDay(d, new Date()) ? ' today' : '') + (d.getMonth() === calMonth.getMonth() ? '' : ' outside');
+}
+
+/** The small month on Today. Picking a day opens it on the Calendar page. */
+function miniMonth() {
+  const wrap = el('aside', 'mini');
+  const grid = el('div', 'mini-grid card');
+  grid.append(...weekdayRow());
+  for (const d of monthDays()) {
+    const open = store.tasksOn(d).filter((t) => !store.isDone(t));
+    const b = el('button', 'mini-day' + dayClasses(d), String(d.getDate()));
+    b.setAttribute('aria-label', longDay(d) + (open.length ? ', ' + open.length + ' due' : ''));
+    if (open.length) b.append(el('span', 'due-dot' + (open.some((t) => store.isOverdue(t)) ? ' late' : '')));
+    b.onclick = () => { showDay(d); go({ kind: 'calendar' }); };
+    grid.append(b);
+  }
+  wrap.append(monthHead('section-head month-head'), grid);
+  return wrap;
+}
+
+function dragTask(node, t) {
+  node.draggable = true;
+  node.ondragstart = (e) => {
+    e.stopPropagation();
+    e.dataTransfer.setData('text/plain', t.id);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+}
+
+function dayCell(d) {
+  const tasks = store.tasksOn(d), selected = sameDay(d, calDay);
+  const cell = el('div', 'day' + dayClasses(d) + (selected ? ' on' : ''));
+  cell.setAttribute('role', 'button');
+  cell.setAttribute('aria-pressed', String(selected));
+  cell.setAttribute('aria-label', longDay(d) + ', ' + tasks.length + (tasks.length === 1 ? ' task' : ' tasks'));
+  cell.tabIndex = selected ? 0 : -1;
+  cell.append(el('span', 'num', String(d.getDate())));
+
+  // Four lines fit. With more than that, the last one says how many are hidden.
+  const shown = tasks.length > 4 ? 3 : tasks.length;
+  for (const t of tasks.slice(0, shown)) {
+    const c = el('div', 'event' + (store.isDone(t) ? ' done' : store.isOverdue(t) ? ' late' : ''), t.title);
+    c.style.setProperty('--c', store.project(t.projectID)?.colorHex ?? 'var(--text-faint)');
+    c.title = t.title;
+    dragTask(c, t);
+    cell.append(c);
+  }
+  if (tasks.length > shown) cell.append(el('div', 'more', '+' + (tasks.length - shown) + ' more'));
+
+  cell.onclick = () => { calDay = d; render(); $('.day.on')?.focus(); };
+  cell.ondragover = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; cell.classList.add('over'); };
+  cell.ondragleave = (e) => { if (!cell.contains(e.relatedTarget)) cell.classList.remove('over'); };
+  cell.ondrop = (e) => {
+    e.preventDefault();
+    cell.classList.remove('over');
+    const t = store.tasks.find((x) => x.id === e.dataTransfer.getData('text/plain'));
+    if (!t) return;
+    calDay = d;
+    store.moveTo(t.id, d);
+    toast('Moved “' + t.title + '” to ' + dayMonth(d));
+  };
+  return cell;
+}
+
+function calendarView(view) {
+  const grid = el('div', 'month card');
+  grid.append(...weekdayRow(), ...monthDays().map(dayCell));
+  grid.onkeydown = (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    showDay(addDays(calDay, step));
+    render();
+    $('.day.on').focus();
+  };
+
+  const agenda = el('div', 'agenda card');
+  agenda.append(el('h3', null, longDay(calDay)));
+  const tasks = store.tasksOn(calDay);
+  if (tasks.length) agenda.append(...tasks.map(taskRow));
+  else agenda.append(el('p', null, 'Nothing scheduled. Drag a task here, or add one below.'));
+
+  const add = el('div', 'paste');
+  const i = el('input');
+  i.placeholder = 'Add to this day';
+  i.setAttribute('aria-label', 'Add a task on ' + longDay(calDay));
+  i.onkeydown = (e) => {
+    if (e.key === 'Enter' && addCaptured(i.value, calDay)) $('.agenda .paste input').focus();
+  };
+  add.append(icon('plus'), i);
+  agenda.append(add);
+
+  const cols = el('div', 'cal-cols');
+  cols.append(grid, agenda);
+  view.append(monthHead('month-head'), cols);
 }
 
 function learningView(view) {
@@ -377,6 +527,7 @@ function resourceRow(t, r) {
 function routeInfo() {
   switch (route.kind) {
     case 'today': return ['Today', store.overdue.length + ' overdue · ' + store.dueToday.length + ' due today'];
+    case 'calendar': return ['Calendar', store.openTasks.filter((t) => store.due(t)).length + ' open with a date'];
     case 'upcoming': return ['Upcoming', store.upcoming.length + ' with a date ahead'];
     case 'learning': return ['Learning',
       store.learningTopics.length + ' topics · ' + store.totalLinks + ' links · ' + store.unreadLinks + ' to read'];
@@ -402,6 +553,7 @@ function render() {
   }
   switch (route.kind) {
     case 'today': return todayView(view);
+    case 'calendar': return calendarView(view);
     case 'learning': return learningView(view);
     case 'upcoming': return void view.append(taskList(store.upcoming, 'Nothing scheduled ahead.'));
     case 'all': return void view.append(taskList(
@@ -471,6 +623,32 @@ const tell = (title, body) => ask({ title, body, cancel: false });
 
 // ---- quick capture ------------------------------------------------------
 
+/** Adds a typed line as a task. A day picked on the calendar beats any date in the text. */
+function addCaptured(text, day) {
+  const p = parseCapture(text);
+  if (!p.title) return null;
+  let due = p.due;
+  if (day) {
+    due = new Date(day);
+    // The parser gives a date with no time as midnight.
+    const timed = p.due && (p.due.getHours() || p.due.getMinutes());
+    due.setHours(timed ? p.due.getHours() : 18, timed ? p.due.getMinutes() : 0, 0, 0);
+  }
+  const proj = p.projectQuery
+    ? store.projects.find((x) => x.name.toLowerCase().startsWith(p.projectQuery.toLowerCase()))
+      ?? store.addProject(p.projectQuery)
+    : null;
+  return store.add({
+    title: p.title,
+    due: due ? due.toISOString() : undefined,
+    priority: p.priority,
+    estimateHours: p.estimateHours ?? undefined,
+    projectID: proj?.id,
+    tagIDs: p.tagNames.map((n) => store.tagNamed(n).id),
+    status: 'active',
+  });
+}
+
 function openCapture() {
   if ($('dialog[open]')) return;
   const box = modal('capture');
@@ -502,23 +680,9 @@ function openCapture() {
   const close = () => box.close();
   input.oninput = preview;
   input.onkeydown = (e) => {
-    if (e.key !== 'Enter' || !input.value.trim()) return;
-    const p = parseCapture(input.value);
-    if (!p.title) return;
-    const proj = p.projectQuery
-      ? store.projects.find((x) => x.name.toLowerCase().startsWith(p.projectQuery.toLowerCase()))
-        ?? store.addProject(p.projectQuery)
-      : null;
-    store.add({
-      title: p.title,
-      due: p.due ? p.due.toISOString() : undefined,
-      priority: p.priority,
-      estimateHours: p.estimateHours ?? undefined,
-      projectID: proj?.id,
-      tagIDs: p.tagNames.map((n) => store.tagNamed(n).id),
-      status: 'active',
-    });
-    toast('Added “' + p.title + '”');
+    const t = e.key === 'Enter' && addCaptured(input.value);
+    if (!t) return;
+    toast('Added “' + t.title + '”');
     close();
   };
   preview();
@@ -587,6 +751,15 @@ $('#import-btn').onclick = async () => {
 };
 $('#file-input').onchange = (e) => { if (e.target.files[0]) importStore(e.target.files[0]); };
 $('#search').oninput = (e) => { query = e.target.value; render(); };
+
+// The window takes page drags itself (see dragDropEnabled in tauri.conf.json), so a
+// file dropped outside the calendar would otherwise open in place of the app.
+addEventListener('dragover', (e) => {
+  if (e.defaultPrevented) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'none';
+});
+addEventListener('drop', (e) => e.preventDefault());
 
 addEventListener('keydown', (e) => {
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);

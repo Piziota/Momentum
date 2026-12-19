@@ -29,8 +29,8 @@ server will do; the Python one is just what Windows usually has to hand.
 ## Moving your Mac data across
 
 In the Mac app: **File → Export → Full Backup (JSON)**. In the browser build,
-click the **⬆** button in the sidebar footer and pick that file. The **⬇**
-button exports again, in the same format, so you can carry it back.
+click **Import** (the arrow into the tray) in the sidebar footer and pick that
+file. **Export**, next to it, writes the same format, so you can carry it back.
 
 ## Where your data lives
 
@@ -41,10 +41,11 @@ care about.
 
 ## What is here and what is not
 
-Today, Upcoming, Learning, All tasks, projects, tags, quick capture with the
-full date parser, checkpoints, both themes, import and export.
+Today, Calendar (drag a task to another day to reschedule it), Upcoming,
+Learning, All tasks, projects, tags, quick capture with the full date parser,
+checkpoints, both themes, import and export.
 
-Not yet ported: the board, calendar and timeline views, task detail pages,
+Not yet ported: the board and timeline views, task detail pages,
 reminders, and the menu-bar companion. Those need the native shell.
 
 ## The native Windows app
