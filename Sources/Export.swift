@@ -36,11 +36,12 @@ enum Exporter {
     // MARK: - Entry point
 
     static func data(_ format: ExportFormat,
-                     projects: [Project], tasks: [Item], tags: [Tag]) throws -> Data {
+                     projects: [Project], tasks: [Item], tags: [Tag],
+                     documents: [DocItem] = []) throws -> Data {
         let text: String
         switch format {
-        case .json:     return try json(projects: projects, tasks: tasks, tags: tags)
-        case .markdown: text = markdown(projects: projects, tasks: tasks, tags: tags)
+        case .json:     return try json(projects: projects, tasks: tasks, tags: tags, documents: documents)
+        case .markdown: text = markdown(projects: projects, tasks: tasks, tags: tags, documents: documents)
         case .csv:      text = csv(projects: projects, tasks: tasks, tags: tags)
         }
         guard let d = text.data(using: .utf8) else {
@@ -59,8 +60,10 @@ enum Exporter {
 
     /// The same shape `AppStore` writes, so this file can simply be copied back
     /// into Application Support to restore everything.
-    private static func json(projects: [Project], tasks: [Item], tags: [Tag]) throws -> Data {
-        let snap = Snapshot(version: 1, projects: projects, tasks: tasks, tags: tags, seeded: true)
+    private static func json(projects: [Project], tasks: [Item], tags: [Tag],
+                             documents: [DocItem]) throws -> Data {
+        let snap = Snapshot(version: 1, projects: projects, tasks: tasks, tags: tags, seeded: true,
+                            documents: documents)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         enc.dateEncodingStrategy = .iso8601
@@ -69,7 +72,8 @@ enum Exporter {
 
     // MARK: - Markdown
 
-    private static func markdown(projects: [Project], tasks: [Item], tags: [Tag]) -> String {
+    private static func markdown(projects: [Project], tasks: [Item], tags: [Tag],
+                                 documents: [DocItem]) -> String {
         var out: [String] = []
         let stamp = DateFormatter()
         stamp.dateFormat = "d MMMM yyyy 'at' HH:mm"
@@ -193,6 +197,23 @@ enum Exporter {
             out.append("")
         }
 
+        if !documents.isEmpty {
+            out.append("")
+            out.append("## Documents")
+            for d in documents.sorted(by: { $0.updatedAt > $1.updatedAt }) {
+                out.append("")
+                out.append("### " + (d.title.isEmpty ? "Untitled" : d.title))
+                out.append("")
+                // A readable copy must not undo the PIN.
+                if d.isProtected {
+                    out.append("_Protected with a PIN, so its text is not included._")
+                } else {
+                    out.append(d.body ?? "")
+                }
+            }
+            out.append("")
+        }
+
         return out.joined(separator: "\n")
     }
 
@@ -274,7 +295,8 @@ enum ExportPanel {
             var data = try Exporter.data(format,
                                          projects: store.projects,
                                          tasks: store.tasks,
-                                         tags: store.tags)
+                                         tags: store.tags,
+                                         documents: store.documents)
             if format == .csv {
                 // UTF-8 BOM, so Excel does not mangle accented characters.
                 data = Data([0xEF, 0xBB, 0xBF]) + data

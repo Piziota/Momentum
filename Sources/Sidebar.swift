@@ -95,6 +95,10 @@ struct Sidebar: View {
                        count: store.unreadLinks,
                        selected: store.route == .learning) { store.route = .learning }
 
+            SidebarRow(icon: "doc.text.fill", title: "Documents", tint: Theme.teal,
+                       count: store.documents.count,
+                       selected: store.route.isDocuments) { store.route = .documents }
+
             SidebarRow(icon: "square.stack.3d.up", title: "All tasks", tint: Theme.textDim,
                        count: store.tasks.filter { !$0.isDone }.count,
                        selected: store.route == .all) { store.route = .all }

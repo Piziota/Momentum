@@ -34,31 +34,39 @@ struct MainContent: View {
 
             Spacer()
 
-            if !store.search.isEmpty {
+            if !store.search.isEmpty && !store.route.isDocuments {
                 Pill(text: "\(items.count) match\(items.count == 1 ? "" : "es")",
                      icon: "magnifyingglass", tint: Theme.accent)
             }
 
-            Menu {
-                Picker("Sort by", selection: $store.sortKey) {
-                    ForEach(SortKey.allCases) { Text($0.label).tag($0) }
+            if !store.route.isDocuments {
+                Menu {
+                    Picker("Sort by", selection: $store.sortKey) {
+                        ForEach(SortKey.allCases) { Text($0.label).tag($0) }
+                    }
+                    Divider()
+                    Toggle("Show completed", isOn: $store.showDone)
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 11, weight: .semibold))
                 }
-                Divider()
-                Toggle("Show completed", isOn: $store.showDone)
-            } label: {
-                Image(systemName: "arrow.up.arrow.down")
-                    .font(.system(size: 11, weight: .semibold))
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Sort and filter")
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Sort and filter")
 
-            if !isLearning {
+            if !isLearning && !store.route.isDocuments {
                 ModeSwitcher(mode: $store.mode)
             }
 
-            PrimaryButton(title: "New task", icon: "plus", tint: store.routeTint) {
-                store.quickAddOpen = true
+            if store.route.isDocuments {
+                PrimaryButton(title: "New document", icon: "plus", tint: store.routeTint) {
+                    store.newDocumentOpen = true
+                }
+            } else {
+                PrimaryButton(title: "New task", icon: "plus", tint: store.routeTint) {
+                    store.quickAddOpen = true
+                }
             }
         }
         .padding(.horizontal, 24)
@@ -92,6 +100,11 @@ struct MainContent: View {
             let done = store.tasks.filter { $0.projectID == id && $0.isDone }.count
             let total = store.tasks.filter { $0.projectID == id }.count
             return "\(open) open · \(done)/\(total) done" + (p.fields.isEmpty ? "" : " · \(p.fields.count) custom fields")
+        case .documents:
+            let n = store.documents.count
+            return n == 0 ? "Notes to keep, each lockable with a PIN" : "\(n) document\(n == 1 ? "" : "s")"
+        case .document(let id):
+            return store.document(id)?.isProtected == true ? "Protected with a PIN" : ""
         default:
             return "\(open) open task\(open == 1 ? "" : "s")"
         }
@@ -104,6 +117,8 @@ struct MainContent: View {
         // list, so it ignores the list/board/calendar/timeline modes.
         if case .learning = store.route {
             LearningView()
+        } else if store.route.isDocuments {
+            DocumentsArea()
         } else {
             byMode
         }

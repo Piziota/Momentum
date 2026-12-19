@@ -309,6 +309,8 @@ Sources/
   BoardView.swift        kanban with drag and drop
   CalendarView.swift     month grid, day panel, drag to reschedule
   LearningView.swift     the learning shelf: topics and their links
+  Documents.swift        documents: list, editor, PIN sheets
+  Vault.swift            PIN encryption, the same format as web/vault.js
   GanttView.swift        timeline: bars, milestones, dependencies, drag and resize
   DetailView.swift       inspector: checkpoints, tags, fields, dependencies
   Pages.swift            page cards and the Markdown renderer
