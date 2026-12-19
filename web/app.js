@@ -83,6 +83,8 @@ function renderNav() {
              on: is('today'), onClick: () => go({ kind: 'today' }) }),
     navRow({ glyph: 'calendar', label: 'Calendar',
              on: is('calendar'), onClick: () => go({ kind: 'calendar' }) }),
+    navRow({ glyph: 'timeline', label: 'Timeline',
+             on: is('timeline'), onClick: () => go({ kind: 'timeline' }) }),
     navRow({ glyph: 'upcoming', label: 'Upcoming', count: store.upcoming.length,
              on: is('upcoming'), onClick: () => go({ kind: 'upcoming' }) }),
     navRow({ glyph: 'book', label: 'Learning', count: store.unreadLinks,
@@ -532,6 +534,7 @@ function resourceRow(t, r) {
 function routeInfo() {
   switch (route.kind) {
     case 'today': return ['Today', store.overdue.length + ' overdue · ' + store.dueToday.length + ' due today'];
+    case 'timeline': return ['Timeline', 'Drag a bar to move it, or its ends to change the dates'];
     case 'calendar': return ['Calendar', store.openTasks.filter((t) => store.due(t)).length + ' open with a date'];
     case 'upcoming': return ['Upcoming', store.upcoming.length + ' with a date ahead'];
     case 'learning': return ['Learning',
@@ -561,6 +564,7 @@ function render() {
   switch (route.kind) {
     case 'today': return todayView(view);
     case 'calendar': return calendarView(view);
+    case 'timeline': return timelineView(view);
     case 'learning': return learningView(view);
     case 'documents': return docsView(view);
     case 'doc': return docView(view);
@@ -572,6 +576,237 @@ function render() {
     case 'tag': return void view.append(taskList(
       store.tasks.filter((t) => (t.tagIDs ?? []).includes(route.id)), 'Nothing with this tag yet.'));
   }
+}
+
+// ---- timeline -----------------------------------------------------------
+// The Mac app's Gantt chart: a bar per task from start to due, grouped by
+// project, with checkpoint progress, events as diamonds and dependency arrows.
+
+let dayWidth = 30;           // the zoom
+let timelineScroll = null;   // kept across redraws, so a drag does not jump the view
+
+const NAME_W = 230, GROUP_H = 32, ROW_H = 38;
+const days = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / 864e5);
+const shiftISO = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x.toISOString(); };
+
+function timelineRows() {
+  const items = store.openTasks.filter((t) => t.kind !== 'learning');
+  const groups = store.projects.map((p) => [p, items.filter((t) => t.projectID === p.id)]);
+  const loose = items.filter((t) => !store.project(t.projectID));
+  if (loose.length) groups.push([null, loose]);
+  const rows = [];
+  for (const [p, list] of groups) {
+    if (!list.length) continue;
+    rows.push({ group: p, count: list.length });
+    list.sort((a, b) => store.span(a).start - store.span(b).start).forEach((t) => rows.push({ task: t }));
+  }
+  return rows;
+}
+
+function timelineView(view) {
+  const rows = timelineRows();
+  const tools = el('div', 'gantt-tools');
+  const zoom = el('label', 'zoom');
+  const range = el('input');
+  Object.assign(range, { type: 'range', min: 14, max: 62, value: dayWidth });
+  range.setAttribute('aria-label', 'Zoom');
+  range.oninput = () => { dayWidth = +range.value; render(); $('.zoom input')?.focus(); };
+  zoom.append(icon('timeline'), range);
+  const legend = el('div', 'legend');
+  legend.innerHTML = '<span><i class="lg-plan"></i>Planned</span><span><i class="lg-done"></i>Progress</span>' +
+    '<span><i class="lg-event"></i>Event</span><span><i class="lg-today"></i>Today</span><span><i class="lg-dep"></i>Depends on</span>';
+  tools.append(zoom, legend);
+  view.append(tools);
+  if (!rows.length) return void view.append(emptyState('timeline', 'Nothing to plot. Give a task a date and it shows up here as a bar.'));
+
+  // Bounds: everything, today, and a little air either side.
+  const today = startOfDay(new Date());
+  const spans = rows.filter((r) => r.task).map((r) => store.span(r.task));
+  let lo = new Date(Math.min(today, ...spans.map((s) => startOfDay(s.start))));
+  let hi = new Date(Math.max(today, ...spans.map((s) => startOfDay(s.end))));
+  lo = addDays(lo, -4); hi = addDays(hi, 8);
+  const count = Math.max(32, days(lo, hi) + 1);
+  const W = count * dayWidth;
+
+  // Where each task's bar sits, in days from the first column.
+  const place = new Map();
+  let y = 0;
+  for (const r of rows) {
+    r.y = y;
+    y += r.group !== undefined ? GROUP_H : ROW_H;
+    if (!r.task) continue;
+    const t = r.task, s = store.span(t);
+    if (t.kind === 'event') place.set(t.id, { a: days(lo, store.due(t) ?? s.end), b: null, y: r.y });
+    else place.set(t.id, { a: days(lo, s.start), b: days(lo, s.end), y: r.y });
+  }
+  const H = y;
+
+  const wrap = el('div', 'gantt card');
+  const scroller = el('div', 'gantt-scroll');
+  scroller.onscroll = () => { timelineScroll = scroller.scrollLeft; };
+  const inner = el('div', 'gantt-inner');
+  inner.style.width = NAME_W + W + 'px';
+
+  // Header: months over days.
+  const head = el('div', 'g-head');
+  const corner = el('div', 'g-name g-corner', 'Task');
+  const dates = el('div', 'g-dates');
+  dates.style.width = W + 'px';
+  const months = el('div', 'g-months'), dayStrip = el('div', 'g-days');
+  for (let i = 0; i < count; i++) {
+    const d = addDays(lo, i);
+    // One run per month; its label sticks beside the names while the month is on screen.
+    if (i === 0 || d.getDate() === 1) {
+      const run = el('div');
+      const left = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1;
+      run.style.width = Math.min(left, count - i) * dayWidth + 'px';
+      run.append(el('span', null, d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })));
+      months.append(run);
+    }
+    const c = el('span', 'g-day' + (sameDay(d, today) ? ' today' : '') + (d.getDay() % 6 === 0 ? ' weekend' : ''));
+    c.style.width = dayWidth + 'px';
+    if (dayWidth >= 26) c.append(el('small', null, DAY[d.getDay()][0]));
+    c.append(el('b', null, String(d.getDate())));
+    dayStrip.append(c);
+  }
+  dates.append(months, dayStrip);
+  head.append(corner, dates);
+
+  // Body: names on the left, the plot beside them.
+  const body = el('div', 'g-body');
+  body.style.height = H + 'px';
+  for (const r of rows) {
+    const line = el('div', 'g-row' + (r.task ? '' : ' g-group'));
+    line.style.height = (r.task ? ROW_H : GROUP_H) + 'px';
+    const name = el('div', 'g-name');
+    if (r.task) {
+      const t = r.task;
+      const check = iconButton('check', 'Mark done', 'check');
+      check.onclick = () => store.toggleDone(t.id);
+      name.append(check, el('span', 'g-title', t.title));
+      if (store.isBlocked(t)) { const l = icon('lock'); l.classList.add('g-blocked'); name.append(l); }
+      const cps = t.checkpoints ?? [];
+      if (cps.length) name.append(el('span', 'g-steps', cps.filter((c) => c.done).length + '/' + cps.length));
+    } else {
+      const dot = el('span', 'dot');
+      dot.style.background = r.group?.colorHex ?? 'var(--text-faint)';
+      name.append(dot, el('span', 'g-title', r.group?.name ?? 'No project'), el('span', 'g-count', String(r.count)));
+    }
+    line.append(name);
+    body.append(line);
+  }
+
+  const plot = el('div', 'g-plot');
+  Object.assign(plot.style, { width: W + 'px', height: H + 'px', left: NAME_W + 'px',
+    backgroundSize: dayWidth + 'px 100%' });
+
+  // Weekends, row lines, today and dependency arrows in one drawing.
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('class', 'g-svg');
+  svg.setAttribute('width', W);
+  svg.setAttribute('height', H);
+  const draw = (tag, attrs) => { const n = document.createElementNS(svgNS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); svg.append(n); return n; };
+  for (let i = 0; i < count; i++) if (addDays(lo, i).getDay() % 6 === 0) draw('rect', { x: i * dayWidth, y: 0, width: dayWidth, height: H, class: 'g-weekend' });
+  for (const r of rows) draw('line', { x1: 0, x2: W, y1: r.y, y2: r.y, class: 'g-rule' });
+  const tx = days(lo, today) * dayWidth + dayWidth / 2;
+  draw('line', { x1: tx, x2: tx, y1: 0, y2: H, class: 'g-today' });
+  const box = (id) => {
+    const p = place.get(id);
+    if (!p) return null;
+    const x = p.a * dayWidth + 2, w = p.b === null ? 16 : Math.max(dayWidth - 4, (p.b - p.a + 1) * dayWidth - 4);
+    return { x, r: x + w, m: p.y + ROW_H / 2 };
+  };
+  for (const r of rows) {
+    if (!r.task) continue;
+    const to = box(r.task.id);
+    for (const dep of r.task.dependsOn ?? []) {
+      const from = box(dep);
+      if (!from || !to) continue;
+      const late = from.r > to.x;   // the prerequisite ends after this one starts
+      const sx = from.r, sy = from.m, ex = to.x - 5, ey = to.m, mx = Math.max(sx + 10, ex - 12);
+      draw('path', { d: `M${sx},${sy} C${mx},${sy} ${mx},${ey} ${ex},${ey}`, class: 'g-dep' + (late ? ' late' : '') });
+      draw('path', { d: `M${ex + 5},${ey} L${ex - 1},${ey - 3.4} L${ex - 1},${ey + 3.4} Z`, class: 'g-head-arrow' + (late ? ' late' : '') });
+    }
+  }
+  plot.append(svg);
+
+  for (const r of rows) if (r.task) plot.append(timelineBar(r.task, place.get(r.task.id)));
+  body.append(plot);
+  inner.append(head, body);
+  scroller.append(inner);
+  wrap.append(scroller);
+  view.append(wrap);
+
+  // Same place as before a redraw; the first time, with today near the left.
+  scroller.scrollLeft = timelineScroll ?? Math.max(0, tx - 4 * dayWidth);
+}
+
+function timelineBar(t, p) {
+  const tint = store.project(t.projectID)?.colorHex ?? 'var(--fill-accent)';
+  const event = p.b === null;
+  const bar = el('div', event ? 'g-event' : 'g-bar');
+  bar.style.setProperty('--c', tint);
+  bar.style.top = p.y + (ROW_H - 22) / 2 + 'px';
+  const left = p.a * dayWidth + 2;
+  const width = event ? 16 : Math.max(dayWidth - 4, (p.b - p.a + 1) * dayWidth - 4);
+  Object.assign(bar.style, { left: left + 'px', width: event ? 'auto' : width + 'px' });
+  if (store.isDone(t)) bar.classList.add('done');
+
+  const s = store.span(t);
+  const tip = [dayMonth(s.start) + ' → ' + dayMonth(s.end)];
+  const cps = t.checkpoints ?? [];
+  if (cps.length) tip.push(cps.filter((c) => c.done).length + '/' + cps.length + ' checkpoints');
+  if (store.progress(t) > 0) tip.push(Math.round(store.progress(t) * 100) + '% done');
+  if (store.isBlocked(t)) tip.push('waiting on another task');
+  bar.title = t.title + '\n' + tip.join(' · ');
+
+  if (event) {
+    bar.append(el('i', 'diamond'), el('span', null, t.title));
+  } else {
+    const fill = el('i', 'fill');
+    fill.style.width = store.progress(t) * 100 + '%';
+    bar.append(fill);
+    if (width > 54) bar.append(el('span', null, t.title));
+    if (store.isOverdue(t)) { bar.classList.add('late'); if (width > 34) bar.append(el('b', null, '!')); }
+    bar.append(el('i', 'grip start'), el('i', 'grip end'));
+  }
+
+  // Drag the bar to move it; drag a grip to move just that end. Whole days only.
+  bar.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const part = e.target.classList.contains('start') ? 'start' : e.target.classList.contains('end') ? 'end' : 'move';
+    const x0 = e.clientX;
+    let n = 0;
+    bar.setPointerCapture(e.pointerId);
+    bar.classList.add('dragging');
+    bar.onpointermove = (m) => {
+      n = Math.round((m.clientX - x0) / dayWidth);
+      if (part === 'move') bar.style.transform = `translateX(${n * dayWidth}px)`;
+      else if (part === 'start') {
+        const k = Math.min(n, p.b - p.a);
+        bar.style.left = left + k * dayWidth + 'px';
+        bar.style.width = width - k * dayWidth + 'px';
+      } else bar.style.width = Math.max(dayWidth - 4, width + n * dayWidth) + 'px';
+    };
+    bar.onpointerup = bar.onpointercancel = () => {
+      bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
+      bar.classList.remove('dragging');
+      if (!n) { bar.style.transform = ''; return; }
+      if (part === 'move') {
+        if (event) store.update(t.id, { due: shiftISO(t.due ?? s.end, n) });
+        else store.update(t.id, { start: shiftISO(t.start ?? s.start, n), due: shiftISO(t.due ?? s.end, n) });
+        toast('Moved “' + t.title + '” ' + Math.abs(n) + (Math.abs(n) === 1 ? ' day ' : ' days ') + (n > 0 ? 'later' : 'earlier'));
+      } else if (part === 'start') {
+        store.update(t.id, { start: shiftISO(t.start ?? s.start, Math.min(n, p.b - p.a)) });
+      } else {
+        // The end never goes before the start.
+        store.update(t.id, { due: shiftISO(t.due ?? s.end, Math.max(n, p.a - p.b)) });
+      }
+    };
+  };
+  return bar;
 }
 
 // ---- documents ----------------------------------------------------------

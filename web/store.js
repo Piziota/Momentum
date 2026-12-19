@@ -139,6 +139,24 @@ export class Store {
     this.touch();
   }
 
+  /** Waiting on a task that is not done yet. */
+  isBlocked(t) { return (t.dependsOn ?? []).some((id) => { const d = this.tasks.find((x) => x.id === id); return d && !this.isDone(d); }); }
+
+  /** Share of checkpoints done, or 0 / 1 for a task without any. */
+  progress(t) {
+    const cps = t.checkpoints ?? [];
+    return cps.length ? cps.filter((c) => c.done).length / cps.length : (this.isDone(t) ? 1 : 0);
+  }
+
+  /** Where the timeline draws a task, the same as the Mac app's span: always something. */
+  span(t) {
+    const s = t.start ? new Date(t.start) : null, d = this.due(t);
+    if (s && d) return s < d ? { start: s, end: d } : { start: d, end: s };
+    if (d) return { start: startOfDay(d), end: d };
+    const from = s ?? startOfDay(new Date());
+    return { start: from, end: new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1, from.getHours(), from.getMinutes()) };
+  }
+
   /** Anything due that day, or with a checkpoint due that day. */
   tasksOn(day) {
     const key = day.toDateString();

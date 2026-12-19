@@ -41,12 +41,13 @@ care about.
 
 ## What is here and what is not
 
-Today, Calendar (drag a task to another day to reschedule it), Documents
+Today, Calendar (drag a task to another day to reschedule it), Timeline
+(the Mac app's Gantt chart: drag bars and their ends), Documents
 (notes, each optionally encrypted with a 4-digit PIN; see vault.js), Upcoming,
 Learning, All tasks, projects, tags, quick capture with the full date parser,
 checkpoints, both themes, import and export.
 
-Not yet ported: the board and timeline views, task detail pages,
+Not yet ported: the board view, task detail pages,
 reminders, and the menu-bar companion. Those need the native shell.
 
 ## The native Windows app
