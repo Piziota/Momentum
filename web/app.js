@@ -2,6 +2,7 @@ import { Store, startOfDay, resourceDisplayTitle, resourceHost, resourceHasLink,
 import { parseCapture, parseResource } from './parser.js';
 import { seed } from './sample.js';
 import { icon } from './icons.js';
+import { isPin, protect, reseal, unlock } from './vault.js';
 import { isNative, openExternal, saveAs, openFile, onQuickCapture, storeLocation } from './platform.js';
 
 const store = new Store();
@@ -60,6 +61,8 @@ function navRow({ glyph, dot, label, count, on, onClick }) {
 }
 
 function go(r) {
+  // Leaving a document locks it again.
+  if (route.kind === 'doc' && !(r.kind === 'doc' && openDoc?.id === r.id)) closeDoc();
   route = r; query = ''; $('#search').value = '';
   render();
   // Only a change of page animates. render() also runs on every tick of a checkbox.
@@ -84,6 +87,8 @@ function renderNav() {
              on: is('upcoming'), onClick: () => go({ kind: 'upcoming' }) }),
     navRow({ glyph: 'book', label: 'Learning', count: store.unreadLinks,
              on: is('learning'), onClick: () => go({ kind: 'learning' }) }),
+    navRow({ glyph: 'doc', label: 'Documents', count: store.documents.length,
+             on: is('documents') || route.kind === 'doc', onClick: () => go({ kind: 'documents' }) }),
     navRow({ glyph: 'list', label: 'All tasks', count: store.openTasks.length,
              on: is('all'), onClick: () => go({ kind: 'all' }) }),
   );
@@ -531,6 +536,8 @@ function routeInfo() {
     case 'upcoming': return ['Upcoming', store.upcoming.length + ' with a date ahead'];
     case 'learning': return ['Learning',
       store.learningTopics.length + ' topics · ' + store.totalLinks + ' links · ' + store.unreadLinks + ' to read'];
+    case 'documents': return ['Documents', store.documents.length === 1 ? '1 document' : store.documents.length + ' documents'];
+    case 'doc': return ['Documents', ''];
     case 'all': return ['All tasks', store.openTasks.length + ' open · ' + store.tasks.length + ' in all'];
     case 'project': return [store.projectName(route.id), ''];
     case 'tag': return ['#' + (store.tag(route.id)?.name ?? ''), ''];
@@ -555,6 +562,8 @@ function render() {
     case 'today': return todayView(view);
     case 'calendar': return calendarView(view);
     case 'learning': return learningView(view);
+    case 'documents': return docsView(view);
+    case 'doc': return docView(view);
     case 'upcoming': return void view.append(taskList(store.upcoming, 'Nothing scheduled ahead.'));
     case 'all': return void view.append(taskList(
       [...store.openTasks, ...store.tasks.filter((t) => store.isDone(t))], 'No tasks yet.'));
@@ -563,6 +572,311 @@ function render() {
     case 'tag': return void view.append(taskList(
       store.tasks.filter((t) => (t.tagIDs ?? []).includes(route.id)), 'Nothing with this tag yet.'));
   }
+}
+
+// ---- documents ----------------------------------------------------------
+
+// The document on screen. While a protected one is open its key and text live
+// here, in memory only; closeDoc() forgets both.
+let openDoc = null;            // { id, key, text, dirty, seq }
+let docSaveTimer = null;
+const pinFailures = new Map(); // id -> { count, until }
+
+const isProtected = (d) => !!d.cipher;
+const nowISO = () => new Date().toISOString();
+const edited = (d) => 'Edited ' + dayMonth(d.updatedAt) + ', ' +
+  new Date(d.updatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+
+function saveDoc() {
+  clearTimeout(docSaveTimer);
+  docSaveTimer = null;
+  const o = openDoc;
+  const d = o && store.document(o.id);
+  if (!d || !o.dirty) return;
+  o.dirty = false;
+  if (!isProtected(d)) return store.updateDocument(d.id, { body: o.text, updatedAt: nowISO() }, true);
+  // Encryption is async; only the newest of overlapping saves may land.
+  const seq = o.seq = (o.seq ?? 0) + 1;
+  const text = o.text, key = o.key;
+  reseal(key, d.cipher, text, d.id).then((cipher) => {
+    if (o.seq === seq) store.updateDocument(d.id, { cipher, updatedAt: nowISO() }, true);
+  });
+}
+
+function closeDoc() {
+  saveDoc();
+  openDoc = null;
+}
+
+/** A 4-digit PIN box. attempt(pin) resolves to a value to finish with, or { error }. */
+function pinPrompt({ title, body, repeat = false, ok = 'Unlock', attempt }) {
+  return new Promise((resolve) => {
+    const box = modal('ask pin');
+    const form = el('form');
+    form.append(el('h3', null, title));
+    if (body) form.append(el('p', null, body));
+    const field = (label) => {
+      const i = el('input', 'pin-input');
+      Object.assign(i, { type: 'password', inputMode: 'numeric', maxLength: 4, autocomplete: 'off', placeholder: '••••' });
+      i.setAttribute('aria-label', label);
+      i.oninput = () => { i.value = i.value.replace(/\D/g, ''); err.textContent = ''; };
+      form.append(i);
+      return i;
+    };
+    const err = el('p', 'pin-error');
+    err.setAttribute('role', 'alert');
+    const first = field('PIN'), second = repeat ? field('Repeat the PIN') : null;
+    form.append(err);
+    const acts = el('div', 'ask-actions');
+    const no = el('button', 'btn ghost', 'Cancel');
+    no.type = 'button';
+    no.onclick = () => box.close();
+    const yes = el('button', 'btn', ok);
+    acts.append(no, yes);
+    form.append(acts);
+
+    let done = false;
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!isPin(first.value)) { err.textContent = 'The PIN is 4 digits.'; return first.focus(); }
+      if (second && second.value !== first.value) { err.textContent = 'The two PINs are different.'; return second.focus(); }
+      yes.disabled = true;
+      yes.textContent = 'Checking…';
+      const out = await attempt(first.value);
+      yes.disabled = false;
+      yes.textContent = ok;
+      if (out?.error) {
+        err.textContent = out.error;
+        first.value = '';
+        return first.focus();
+      }
+      done = true;
+      resolve(out);
+      box.close();
+    };
+    // Unlocking goes as soon as the fourth digit is in.
+    if (!repeat) first.addEventListener('input', () => { if (isPin(first.value)) form.requestSubmit(); });
+    box.addEventListener('close', () => { if (!done) resolve(null); });
+    box.append(form);
+    box.showModal();
+    first.focus();
+  });
+}
+
+function unlockPrompt(d) {
+  return pinPrompt({
+    title: 'Enter the PIN', body: '“' + (d.title || 'Untitled') + '” is protected.',
+    attempt: async (pin) => {
+      const f = pinFailures.get(d.id) ?? { count: 0, until: 0 };
+      const wait = Math.ceil((f.until - Date.now()) / 1000);
+      if (wait > 0) return { error: 'Too many wrong PINs. Try again in ' + wait + ' s.' };
+      const opened = await unlock(pin, d.cipher, d.id);
+      if (opened) { pinFailures.delete(d.id); return opened; }
+      f.count += 1;
+      if (f.count % 5 === 0) f.until = Date.now() + 30000;
+      pinFailures.set(d.id, f);
+      return { error: f.count % 5 === 0 ? 'Wrong PIN. Wait 30 seconds before trying again.' : 'Wrong PIN.' };
+    },
+  });
+}
+
+async function openDocument(d) {
+  if (route.kind === 'doc') closeDoc();
+  if (isProtected(d)) {
+    const opened = await unlockPrompt(d);
+    if (!opened) return;
+    openDoc = { id: d.id, key: opened.key, text: opened.text };
+  } else {
+    openDoc = { id: d.id, key: null, text: d.body ?? '' };
+  }
+  go({ kind: 'doc', id: d.id });
+}
+
+/** Title, and whether to protect it, before the document exists. */
+function newDocumentDialog() {
+  return new Promise((resolve) => {
+    const box = modal('ask doc-new');
+    const form = el('form');
+    form.append(el('h3', null, 'New document'));
+    const title = el('input');
+    title.placeholder = 'Title';
+    title.setAttribute('aria-label', 'Title');
+    form.append(title);
+
+    const choice = el('fieldset', 'choice');
+    choice.append(el('legend', null, 'Protect it with a PIN?'));
+    const option = (value, label) => {
+      const l = el('label');
+      const r = el('input');
+      Object.assign(r, { type: 'radio', name: 'protect', value, checked: value === 'no' });
+      r.onchange = () => { pins.hidden = r.value === 'no' || !r.checked; err.textContent = ''; };
+      l.append(r, label);
+      choice.append(l);
+    };
+    option('no', 'No');
+    option('yes', 'Yes, 4-digit PIN');
+    form.append(choice);
+
+    const pins = el('div', 'pins');
+    pins.hidden = true;
+    const pinField = (label) => {
+      const i = el('input', 'pin-input');
+      Object.assign(i, { type: 'password', inputMode: 'numeric', maxLength: 4, autocomplete: 'off', placeholder: label });
+      i.setAttribute('aria-label', label);
+      i.oninput = () => { i.value = i.value.replace(/\D/g, ''); err.textContent = ''; };
+      pins.append(i);
+      return i;
+    };
+    const pin = pinField('PIN'), again = pinField('Repeat PIN');
+    pins.append(el('p', 'warn', 'If you forget this PIN, the document cannot be opened again. Nobody can reset it.'));
+    form.append(pins);
+    const err = el('p', 'pin-error');
+    err.setAttribute('role', 'alert');
+    form.append(err);
+
+    const acts = el('div', 'ask-actions');
+    const no = el('button', 'btn ghost', 'Cancel');
+    no.type = 'button';
+    no.onclick = () => box.close();
+    acts.append(no, el('button', 'btn', 'Create'));
+    form.append(acts);
+
+    let done = false;
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const wantsPin = !pins.hidden;
+      if (wantsPin && !isPin(pin.value)) { err.textContent = 'The PIN is 4 digits.'; return pin.focus(); }
+      if (wantsPin && again.value !== pin.value) { err.textContent = 'The two PINs are different.'; return again.focus(); }
+      done = true;
+      resolve({ title: title.value.trim(), pin: wantsPin ? pin.value : null });
+      box.close();
+    };
+    box.addEventListener('close', () => { if (!done) resolve(null); });
+    box.append(form);
+    box.showModal();
+    title.focus();
+  });
+}
+
+async function newDocument() {
+  const answer = await newDocumentDialog();
+  if (!answer) return;
+  if (route.kind === 'doc') closeDoc();
+  const d = store.addDocument({ title: answer.title });
+  openDoc = { id: d.id, key: null, text: '' };
+  if (answer.pin) {
+    const { key, cipher } = await protect(answer.pin, '', d.id);
+    store.updateDocument(d.id, { body: undefined, cipher }, true);
+    openDoc.key = key;
+  }
+  go({ kind: 'doc', id: d.id });
+  $('.doc-body')?.focus();
+}
+
+function docsView(view) {
+  const head = el('div', 'docs-head');
+  const add = el('button', 'btn', 'New document');
+  add.prepend(icon('plus'));
+  add.onclick = newDocument;
+  head.append(el('p', null, 'Notes to keep. Any of them can be locked with a 4-digit PIN.'), add);
+  view.append(head);
+
+  const docs = store.documentsByDate;
+  if (!docs.length) return void view.append(emptyState('doc', 'No documents yet.'));
+  const grid = el('div', 'doc-grid');
+  for (const d of docs) {
+    const card = el('button', 'doc-card card');
+    const t = el('div', 'doc-name');
+    if (isProtected(d)) t.append(icon('lock'));
+    t.append(d.title || 'Untitled');
+    const text = isProtected(d) ? 'Protected with a PIN' : (d.body ?? '').trim().slice(0, 180) || 'Empty';
+    card.append(t, el('div', 'doc-snippet' + (isProtected(d) ? ' locked' : ''), text), el('div', 'doc-date', edited(d)));
+    card.onclick = () => openDocument(d);
+    grid.append(card);
+  }
+  view.append(grid);
+}
+
+function docView(view) {
+  const d = store.document(route.id);
+  if (!d) return void view.append(emptyState('doc', 'This document has been deleted.'));
+  if (openDoc?.id !== d.id) {
+    const e = emptyState('lock', 'This document is locked.');
+    const b = el('button', 'btn', 'Enter PIN');
+    b.onclick = () => openDocument(d);
+    e.append(b);
+    return void view.append(e);
+  }
+
+  const bar = el('div', 'doc-bar');
+  const back = el('button', 'btn ghost', 'Documents');
+  back.prepend(icon('back'));
+  back.onclick = () => go({ kind: 'documents' });
+  const meta = el('span', 'doc-meta', (isProtected(d) ? 'Encrypted with your PIN · ' : '') + edited(d));
+  bar.append(back, meta);
+
+  if (isProtected(d)) {
+    const lock = iconButton('lock', 'Lock now', 'quiet');
+    const off = el('button', 'btn ghost', 'Remove PIN');
+    lock.onclick = () => go({ kind: 'documents' });
+    off.onclick = async () => {
+      const yes = await ask({ title: 'Remove the PIN?', ok: 'Remove PIN',
+        body: 'The text will be saved unencrypted, so anyone using this computer can read it.' });
+      if (!yes) return;
+      saveDoc();
+      openDoc.seq = (openDoc.seq ?? 0) + 1;   // an encrypted save still in flight must not land
+      openDoc.key = null;
+      store.updateDocument(d.id, { cipher: undefined, body: openDoc.text, updatedAt: nowISO() });
+    };
+    bar.append(off, lock);
+  } else {
+    const on = el('button', 'btn ghost', 'Add PIN');
+    on.prepend(icon('lock'));
+    on.onclick = async () => {
+      const sealed = await pinPrompt({
+        title: 'Choose a 4-digit PIN', repeat: true, ok: 'Protect',
+        body: 'If you forget it, the document cannot be opened again.',
+        attempt: (pin) => protect(pin, openDoc.text, d.id),
+      });
+      if (!sealed) return;
+      openDoc.key = sealed.key;
+      openDoc.dirty = false;
+      store.updateDocument(d.id, { body: undefined, cipher: sealed.cipher, updatedAt: nowISO() });
+    };
+    bar.append(on);
+  }
+  const del = iconButton('trash', 'Delete document', 'quiet');
+  del.onclick = async () => {
+    if (!await ask({ title: 'Delete “' + (d.title || 'Untitled') + '”?', body: 'This can’t be undone.', ok: 'Delete', danger: true })) return;
+    openDoc = null;
+    store.removeDocument(d.id);
+    go({ kind: 'documents' });
+  };
+  bar.append(del);
+
+  const page = el('article', 'doc-page card');
+  const title = el('input', 'doc-title');
+  title.value = d.title;
+  title.placeholder = 'Untitled';
+  title.setAttribute('aria-label', 'Title');
+  title.oninput = () => {
+    store.updateDocument(d.id, { title: title.value, updatedAt: nowISO() }, true);
+  };
+  title.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); body.focus(); } };
+  const body = el('textarea', 'doc-body');
+  body.value = openDoc.text;
+  body.placeholder = 'Start writing…';
+  body.setAttribute('aria-label', 'Document text');
+  body.spellcheck = true;
+  body.oninput = () => {
+    openDoc.text = body.value;
+    openDoc.dirty = true;
+    clearTimeout(docSaveTimer);
+    docSaveTimer = setTimeout(saveDoc, 300);
+  };
+  body.onblur = saveDoc;
+  page.append(title, body);
+  view.append(bar, page);
 }
 
 // ---- dialogs ------------------------------------------------------------
@@ -754,6 +1068,9 @@ $('#search').oninput = (e) => { query = e.target.value; render(); };
 
 // The window takes page drags itself (see dragDropEnabled in tauri.conf.json), so a
 // file dropped outside the calendar would otherwise open in place of the app.
+// Typing in a document saves after a pause; don't lose the last words on close.
+addEventListener('pagehide', saveDoc);
+
 addEventListener('dragover', (e) => {
   if (e.defaultPrevented) return;
   e.preventDefault();

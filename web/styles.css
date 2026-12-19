@@ -326,6 +326,56 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .mini { max-width: 340px; }
 }
 
+/* ---- documents -------------------------------------------------------- */
+
+.docs-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.docs-head p { color: var(--text-dim); }
+.doc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.doc-card {
+  text-align: left; padding: 16px 16px 14px; min-height: 150px;
+  display: flex; flex-direction: column; gap: 8px; transition: transform .15s, box-shadow .15s;
+}
+.doc-card:hover { transform: translateY(-1px); box-shadow: var(--lift), 0 0 0 1px var(--line); }
+.doc-name { display: flex; align-items: center; gap: 7px; font: 600 15px var(--font-display); overflow-wrap: anywhere; }
+.doc-name .icn { width: 15px; height: 15px; color: var(--text-dim); }
+.doc-snippet {
+  flex: 1; font-size: 13px; color: var(--text-dim); white-space: pre-line; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
+}
+.doc-snippet.locked { color: var(--text-faint); font-style: italic; }
+.doc-date { font-size: 12px; color: var(--text-faint); }
+
+.doc-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+.doc-bar .btn { padding: 6px 12px 6px 9px; font-size: 13px; }
+.doc-bar .btn .icn { width: 16px; height: 16px; }
+.doc-meta { flex: 1; margin-left: 6px; font-size: 12.5px; color: var(--text-faint); }
+.doc-page { padding: 28px 36px 36px; }
+.doc-title { width: 100%; font: 600 26px/1.25 var(--font-display); letter-spacing: -0.4px; }
+.doc-body {
+  display: block; width: 100%; min-height: 50vh; margin-top: 14px; resize: none;
+  font: 15px/1.65 var(--font); color: var(--text); background: none; border: 0; outline: 0;
+  field-sizing: content;
+}
+.doc-body::placeholder { color: var(--text-faint); }
+
+.pin .pin-input, .doc-new .pin-input { text-align: center; font-size: 22px; letter-spacing: 12px; padding-left: 24px; }
+.pin-input::placeholder { font-size: 14px; letter-spacing: normal; }
+.pin-error { min-height: 18px; margin-top: 8px !important; color: var(--red) !important; font-size: 13px; }
+.doc-new form { text-align: left; }
+.doc-new h3 { text-align: center; }
+.choice { border: 0; margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.choice legend { font-size: 13px; color: var(--text-dim); margin-bottom: 8px; }
+.choice label {
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--r-btn);
+  background: var(--well); font-size: 13.5px; cursor: pointer;
+}
+.choice label:has(:checked) { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.ask .choice input { accent-color: var(--fill-accent); flex: none; width: auto; margin: 0; padding: 0; background: none; box-shadow: none; }
+.pins[hidden] { display: none; }
+.pins { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pins .pin-input { margin-top: 12px; }
+.pins .warn { grid-column: 1 / -1; font-size: 12.5px; color: var(--amber) !important; }
+
 /* ---- learning --------------------------------------------------------- */
 
 .scroll > .card + .card { margin-top: 14px; }

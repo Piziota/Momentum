@@ -41,7 +41,8 @@ care about.
 
 ## What is here and what is not
 
-Today, Calendar (drag a task to another day to reschedule it), Upcoming,
+Today, Calendar (drag a task to another day to reschedule it), Documents
+(notes, each optionally encrypted with a 4-digit PIN; see vault.js), Upcoming,
 Learning, All tasks, projects, tags, quick capture with the full date parser,
 checkpoints, both themes, import and export.
 
