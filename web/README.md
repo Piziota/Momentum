@@ -60,7 +60,7 @@ browser and sits somewhere you can back up.
 
 | | Browser | Native |
 |---|---|---|
-| Data | `localStorage` | `%APPDATA%\Momentum\store.json` |
+| Data | `localStorage` | `%APPDATA%\com.piyush.momentum\store.json` |
 | Import / export | File picker and download | Real open and save panels |
 | Quick capture | `Ctrl K` in the window | `Ctrl + Shift + Space` anywhere, unless another app already uses it |
 | Links | New tab | Your actual default browser |

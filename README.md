@@ -1,10 +1,12 @@
 # Momentum
 
-A native macOS personal manager for people running several things at once — built around one
-problem: *things get forgotten, and deadlines slip past.*
+A personal manager for people running several things at once — built around one problem:
+*things get forgotten, and deadlines slip past.* A native macOS app, and a Windows app that
+reads and writes the same data.
 
 Tasks break into checkpoints, every deadline is visible before it bites, and the same data shows
-up as a list, a board, a calendar or a Gantt timeline depending on what you need to see.
+up as a list, a board, a calendar or a Gantt timeline depending on what you need to see. Notes
+that need keeping go in Documents, each one lockable with a PIN.
 
 ![Today view](docs/today.png)
 
@@ -25,7 +27,8 @@ hard part is *noticing in time*. So the design pushes everything toward that:
 
 ## Install
 
-**Requirements:** macOS 13 (Ventura) or later. Apple Silicon or Intel.
+- **Mac:** macOS 13 (Ventura) or later, Apple Silicon or Intel. Read on.
+- **Windows:** Windows 10 or 11, 64-bit. See [On Windows](#on-windows) below.
 
 ### Download it
 
@@ -95,6 +98,26 @@ of the steps above.
 Delete `/Applications/Momentum.app`. Your tasks live in
 `~/Library/Application Support/Momentum/`, so remove that folder too if you want them gone.
 
+### On Windows
+
+Download `Momentum_<version>_x64-setup.exe` from [Releases](https://github.com/Piziota/Momentum/releases)
+and run it. Windows will say **"Windows protected your PC"**: click **More info**, then **Run
+anyway**. That is SmartScreen reacting to an installer that is not code-signed, the Windows
+counterpart of the Mac app not being notarized. There is an `.msi` too, if you need one to deploy.
+
+Use one installer or the other, not both: they install into the same folder but register as two
+separate apps, so uninstalling one later can break the other.
+
+> Version 1.1.0 for Windows closes as soon as it opens: it asked Windows for the Ctrl+Win+Space
+> shortcut, which Windows keeps for itself. Builds after 1.1.0 don't have that problem.
+
+To build the installers yourself, run **Actions → Desktop build → Run workflow** on GitHub; the
+`.exe` and `.msi` come back as a downloadable artifact. A Windows `.exe` cannot sensibly be
+cross-compiled from a Mac, which is why this runs on a Windows machine on GitHub.
+
+Uninstall from **Settings → Apps → Installed apps**. Your data stays in
+`%APPDATA%\com.piyush.momentum\`; delete that folder too if you want it gone.
+
 ---
 
 ## What it does
@@ -160,6 +183,27 @@ Switch it from the icon in the bottom-left corner of the sidebar, from
 **Momentum → Appearance**, or with **⌃⌘T** to flip straight between bright and
 dark. The choice is remembered, and it carries the window chrome, the menus and
 the blurred backdrops with it rather than just recolouring the content.
+
+### Documents
+
+Notes that are not tasks: account details, a draft, instructions you will want again. Each one
+is a page of plain text with a title, and it saves as you type.
+
+When you create one, Momentum asks whether to **protect it with a 4-digit PIN**. A protected
+document's text is encrypted with the PIN (PBKDF2-SHA256 with 600,000 rounds, then AES-256-GCM)
+and only the encrypted form is ever saved. It locks again as soon as you leave it, and five
+wrong PINs in a row mean a 30-second wait. You can add, remove or change the protection later.
+
+Worth knowing before you rely on it:
+
+- **A forgotten PIN cannot be recovered.** Nobody can reset it, and the text stays unreadable.
+- **Titles stay readable**, so the list can show them, as with locked notes on an iPhone.
+- **Four digits are 10,000 possibilities.** The slow key derivation stops a curious person, not a
+  determined one who copies the data file. Do not keep anything there whose leak would really
+  hurt.
+- The Mac and Windows apps use the same encryption, so a document locked on one opens on the
+  other with the same PIN.
+- The Markdown export lists protected documents by title only, so it cannot leak their text.
 
 ### Structure
 
@@ -227,6 +271,10 @@ The hotkey is configurable under **Momentum → Global Capture Hotkey** (⌃⌥S
 ⌥Space, or Off). It uses Carbon hotkey registration, so it needs **no Accessibility permission** —
 but the app has to be running.
 
+On Windows the capture shortcut is **Ctrl+Shift+Space** from any app, and **Ctrl+K** inside
+Momentum. If another app already holds Ctrl+Shift+Space, Momentum still opens, just without the
+system-wide shortcut.
+
 ---
 
 ## Keyboard
@@ -244,6 +292,10 @@ but the app has to be running.
 | ⌘⌫ | Delete selected task |
 | Esc | Close the inspector |
 
+On Windows: **Ctrl+Shift+Space** captures from any app, **Ctrl+K** or **Ctrl+N** captures inside
+the app, **/** jumps to search, **Esc** closes a dialog, and the arrow keys move the selected day
+on the Calendar page.
+
 ---
 
 ## Your data
@@ -251,22 +303,36 @@ but the app has to be running.
 One JSON file, written atomically. No cloud, no account, no telemetry:
 
 ```
-~/Library/Application Support/Momentum/store.json
+Mac:      ~/Library/Application Support/Momentum/store.json
+Windows:  %APPDATA%\com.piyush.momentum\store.json
 ```
 
 ### Windows and Linux
 
 The Mac app is SwiftUI and AppKit, so it cannot leave macOS. [`web/`](web/) is
-Momentum rebuilt for the browser — same capture parser, same data model, same
-`store.json` — which runs on Windows today with no install, and is the base for
-a native Windows build via Tauri. See [web/README.md](web/README.md).
+Momentum rebuilt in HTML and JavaScript — same capture parser, same data model,
+same `store.json` — and `src-tauri/` wraps it into a real Windows app with a plain
+`store.json` on disk and the system-wide capture shortcut. See
+[web/README.md](web/README.md).
 
-`src-tauri/` wraps that same folder into a real Windows app, built on a Windows
-runner by [the desktop workflow](.github/workflows/desktop.yml) — `.msi` and
-`.exe` installers, data in a plain `store.json`, and the capture hotkey.
+On Windows you get **Today** with a small month calendar, a **Calendar** page
+(drag a task to another day to reschedule it), a **List / Timeline** switch on
+every task list (the same Gantt chart as the Mac, picking tasks by the same
+rules), **Learning**, **Documents** with PIN protection, quick capture with the
+full parser, projects, tags, checkpoints, bright and dark themes, and import and
+export of the full JSON backup.
 
-Export from the Mac app and import in either of them (or the other way round):
-the file format is identical, so nothing is lost in any direction.
+Not on Windows yet: the board, the task inspector (notes, pages, custom fields,
+editing dependencies), reminders, the menu bar counter, a choice of capture
+shortcut, sort and filter, and the Markdown and CSV exports.
+
+Export from the Mac app and import in the Windows one, or the other way round:
+the file format is the same, documents included, so nothing is lost in either
+direction. [The desktop workflow](.github/workflows/desktop.yml) checks this on
+every run (see *How it's built*).
+
+The same workflow also builds Linux packages (`.AppImage` and `.deb`), but they
+have not been tried.
 
 ## Getting it all back out
 
@@ -274,11 +340,12 @@ the file format is identical, so nothing is lost in any direction.
 
 | | |
 |---|---|
-| **Full Backup (JSON)** | Byte-for-byte the file the app reads. Copy it back into `~/Library/Application Support/Momentum/` and everything returns — tasks, projects, checkpoints, pages, links, tags, custom fields, dependencies. **⇧⌘E** |
-| **Readable Copy (Markdown)** | Everything, grouped by project, with checkpoints as checkboxes, links, notes and pages. For a notes app, or just for keeping. |
+| **Full Backup (JSON)** | Byte-for-byte the file the app reads. Copy it back into `~/Library/Application Support/Momentum/` and everything returns — tasks, projects, checkpoints, pages, links, tags, custom fields, dependencies, documents (protected ones still encrypted). **⇧⌘E** |
+| **Readable Copy (Markdown)** | Everything, grouped by project, with checkpoints as checkboxes, links, notes and pages, then your documents — protected ones by title only. For a notes app, or just for keeping. |
 | **Tasks for a Spreadsheet (CSV)** | One row per task, 17 columns, UTF-8 with a BOM so Excel reads accents properly. |
 
-The export is saved wherever you choose and revealed in Finder.
+The export is saved wherever you choose and revealed in Finder. On Windows the **Export** and
+**Import** buttons at the bottom of the sidebar write and read the full JSON backup.
 
 **Momentum → Reveal Data File in Finder** opens it. Back it up by copying that file, or put the
 folder in iCloud Drive or Dropbox to sync it between Macs.
@@ -323,7 +390,25 @@ Sources/
 tools/MakeIcon.swift     draws the app icon at build time
 build.sh                 compile, bundle, icon, sign, install (--universal for both arches)
 release.sh               package a universal zip for a GitHub Release
+
+web/                     the Windows app's pages: plain HTML, CSS and ES modules, no build step
+  app.js                 every screen: Today, Calendar, Timeline, Learning, Documents, dialogs
+  store.js               the data model and store.json, the same shape as Model.swift
+  parser.js              the capture parser, kept in step with NaturalLanguage.swift
+  vault.js               PIN encryption, the same format as Vault.swift
+  platform.js            the only file that knows if it is in a browser or the Windows app
+  icons.js, styles.css   one icon set; the white and graphite glass theme
+src-tauri/               the Windows shell (Tauri): the window, store.json, the capture shortcut
+
+tools/check/             the Windows ↔ Mac round trip run by the workflow
+.github/workflows/       desktop.yml: Windows and Linux installers, and the mac-check job
 ```
+
+The **mac-check** job compiles the Mac app on GitHub's Macs and then runs a round trip: the
+Windows code writes a store with a PIN-locked document, the Mac code must load it and open the
+document with its PIN, then lock one of its own that the Windows code must open. It runs with
+the Windows build whenever **Actions → Desktop build → Run workflow** is started, or a `v*` tag
+is pushed. It does not run on its own for every push.
 
 Normal loop: edit something in `Sources/`, run `./build.sh`, try it, commit when it's worth
 keeping. `build/` is gitignored because it's regenerated every time.
@@ -336,11 +421,15 @@ reports whether the global hotkey registered.
 
 ## Limits, honestly
 
-- **Single user, single Mac.** No sync, no sharing, no server.
+- **Single user, single computer.** No sync, no sharing, no server. Moving data between a Mac
+  and a PC means exporting on one and importing on the other.
 - **Storage is a JSON file**, read into memory at launch. Fine for thousands of tasks; if it ever
   felt slow, moving to SQLite touches only `Store.swift`.
 - **Ad-hoc signed**, not notarized — notarizing needs a paid Apple Developer account, so
-  first launch takes a trip through System Settings (see Install).
+  first launch takes a trip through System Settings (see Install). The Windows installer is not
+  code-signed either, hence the SmartScreen warning.
+- **The Windows app is not at parity** with the Mac one yet; see *Windows and Linux*.
+- **A document's PIN is four digits**, which keeps out a curious person, not a determined one.
 - **No recurring tasks yet** ("every Monday"), the most obvious missing piece.
 - The global hotkey is released when you quit the app.
 

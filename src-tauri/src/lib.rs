@@ -11,7 +11,7 @@ use tauri::Manager;
 use tauri::Emitter;
 
 /// ~/Library/Application Support/Momentum/store.json on a Mac,
-/// %APPDATA%\Momentum\store.json on Windows.
+/// %APPDATA%\com.piyush.momentum\store.json on Windows (the bundle identifier).
 fn store_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
