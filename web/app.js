@@ -61,6 +61,7 @@ function navRow({ glyph, dot, label, count, on, onClick }) {
 }
 
 function go(r) {
+  if (r.kind !== route.kind || r.id !== route.id) timelineScroll = null;
   // Leaving a document locks it again.
   if (route.kind === 'doc' && !(r.kind === 'doc' && openDoc?.id === r.id)) closeDoc();
   route = r; query = ''; $('#search').value = '';
@@ -83,8 +84,6 @@ function renderNav() {
              on: is('today'), onClick: () => go({ kind: 'today' }) }),
     navRow({ glyph: 'calendar', label: 'Calendar',
              on: is('calendar'), onClick: () => go({ kind: 'calendar' }) }),
-    navRow({ glyph: 'timeline', label: 'Timeline',
-             on: is('timeline'), onClick: () => go({ kind: 'timeline' }) }),
     navRow({ glyph: 'upcoming', label: 'Upcoming', count: store.upcoming.length,
              on: is('upcoming'), onClick: () => go({ kind: 'upcoming' }) }),
     navRow({ glyph: 'book', label: 'Learning', count: store.unreadLinks,
@@ -534,7 +533,6 @@ function resourceRow(t, r) {
 function routeInfo() {
   switch (route.kind) {
     case 'today': return ['Today', store.overdue.length + ' overdue · ' + store.dueToday.length + ' due today'];
-    case 'timeline': return ['Timeline', 'Drag a bar to move it, or its ends to change the dates'];
     case 'calendar': return ['Calendar', store.openTasks.filter((t) => store.due(t)).length + ' open with a date'];
     case 'upcoming': return ['Upcoming', store.upcoming.length + ' with a date ahead'];
     case 'learning': return ['Learning',
@@ -550,13 +548,17 @@ function routeInfo() {
 
 function render() {
   renderNav();
-  const [title, sub] = query ? ['Search', '"' + query + '"'] : routeInfo();
+  renderModes();
+  const plotting = mode === 'timeline' && LIST_ROUTES.includes(route.kind);
+  // A timeline is searched within its own list, as on the Mac; the list view searches everything.
+  const [title, sub] = query && !plotting ? ['Search', '"' + query + '"'] : routeInfo();
   $('#route-title').textContent = title;
-  $('#route-sub').textContent = sub;
+  $('#route-sub').textContent = plotting && query ? 'Matching "' + query + '"' : sub;
 
   const view = $('#view');
   view.replaceChildren();
 
+  if (plotting) return timelineView(view, listItems());
   if (query && route.kind !== 'learning') {
     view.append(taskList(store.search(query), 'Nothing matches "' + query + '".'));
     return;
@@ -564,7 +566,6 @@ function render() {
   switch (route.kind) {
     case 'today': return todayView(view);
     case 'calendar': return calendarView(view);
-    case 'timeline': return timelineView(view);
     case 'learning': return learningView(view);
     case 'documents': return docsView(view);
     case 'doc': return docView(view);
@@ -581,6 +582,51 @@ function render() {
 // ---- timeline -----------------------------------------------------------
 // The Mac app's Gantt chart: a bar per task from start to due, grouped by
 // project, with checkpoint progress, events as diamonds and dependency arrows.
+// As on the Mac it is not a page of its own but a way of looking at a list:
+// Today, Upcoming, All tasks, a project or a tag, through the List / Timeline switch.
+
+const LIST_ROUTES = ['today', 'upcoming', 'all', 'project', 'tag'];
+let mode = 'list';
+
+function renderModes() {
+  const box = $('#modes');
+  box.replaceChildren();
+  box.hidden = !LIST_ROUTES.includes(route.kind);
+  for (const [value, label, glyph] of [['list', 'List', 'list'], ['timeline', 'Timeline', 'timeline']]) {
+    const b = el('button');
+    b.append(icon(glyph), label);
+    b.setAttribute('aria-pressed', String(mode === value));
+    b.onclick = () => { mode = value; timelineScroll = null; render(); };
+    box.append(b);
+  }
+}
+
+/**
+ * What the Mac app's AppStore.items(for:) gives a list, which is what its
+ * timeline plots: Today is overdue, due today or in progress; Upcoming is
+ * anything with a due date; finished tasks are left out; the search box
+ * narrows it the way the Mac's does.
+ */
+function listItems() {
+  let out;
+  switch (route.kind) {
+    case 'today': out = store.tasks.filter((t) => store.isOverdue(t) || store.dueDayOffset(t) === 0 || t.status === 'active'); break;
+    case 'upcoming': out = store.tasks.filter((t) => store.due(t)); break;
+    case 'project': out = store.tasks.filter((t) => t.projectID === route.id); break;
+    case 'tag': out = store.tasks.filter((t) => (t.tagIDs ?? []).includes(route.id)); break;
+    default: out = store.tasks;
+  }
+  out = out.filter((t) => !store.isDone(t));
+  const q = query.trim().toLowerCase();
+  if (q) {
+    const has = (s) => (s ?? '').toLowerCase().includes(q);
+    out = out.filter((t) => has(t.title) || has(t.notes)
+      || (t.checkpoints ?? []).some((c) => has(c.title))
+      || (t.pages ?? []).some((p) => has(p.title) || has(p.body))
+      || (t.tagIDs ?? []).some((id) => has(store.tag(id)?.name)));
+  }
+  return out;
+}
 
 let dayWidth = 30;           // the zoom
 let timelineScroll = null;   // kept across redraws, so a drag does not jump the view
@@ -589,22 +635,21 @@ const NAME_W = 230, GROUP_H = 32, ROW_H = 38;
 const days = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / 864e5);
 const shiftISO = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x.toISOString(); };
 
-function timelineRows() {
-  const items = store.openTasks.filter((t) => t.kind !== 'learning');
+function timelineRows(items) {
   const groups = store.projects.map((p) => [p, items.filter((t) => t.projectID === p.id)]);
   const loose = items.filter((t) => !store.project(t.projectID));
   if (loose.length) groups.push([null, loose]);
   const rows = [];
   for (const [p, list] of groups) {
     if (!list.length) continue;
-    rows.push({ group: p, count: list.length });
+    rows.push({ group: p, count: list.filter((t) => !store.isDone(t)).length });
     list.sort((a, b) => store.span(a).start - store.span(b).start).forEach((t) => rows.push({ task: t }));
   }
   return rows;
 }
 
-function timelineView(view) {
-  const rows = timelineRows();
+function timelineView(view, items) {
+  const rows = timelineRows(items);
   const tools = el('div', 'gantt-tools');
   const zoom = el('label', 'zoom');
   const range = el('input');
@@ -617,7 +662,9 @@ function timelineView(view) {
     '<span><i class="lg-event"></i>Event</span><span><i class="lg-today"></i>Today</span><span><i class="lg-dep"></i>Depends on</span>';
   tools.append(zoom, legend);
   view.append(tools);
-  if (!rows.length) return void view.append(emptyState('timeline', 'Nothing to plot. Give a task a date and it shows up here as a bar.'));
+  if (!rows.length) return void view.append(emptyState('timeline', query
+    ? 'Nothing here matches "' + query + '".'
+    : 'Nothing to plot. Give a task a start and a due date and it shows up here as a bar.'));
 
   // Bounds: everything, today, and a little air either side.
   const today = startOfDay(new Date());

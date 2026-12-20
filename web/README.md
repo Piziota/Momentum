@@ -41,8 +41,9 @@ care about.
 
 ## What is here and what is not
 
-Today, Calendar (drag a task to another day to reschedule it), Timeline
-(the Mac app's Gantt chart: drag bars and their ends), Documents
+Today, Calendar (drag a task to another day to reschedule it), a List /
+Timeline switch on every task list (the Mac app's Gantt chart, showing what
+that list shows: drag bars and their ends), Documents
 (notes, each optionally encrypted with a 4-digit PIN; see vault.js), Upcoming,
 Learning, All tasks, projects, tags, quick capture with the full date parser,
 checkpoints, both themes, import and export.
