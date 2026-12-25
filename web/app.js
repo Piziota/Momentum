@@ -1,5 +1,5 @@
-import { Store, startOfDay, resourceDisplayTitle, resourceHost, resourceHasLink, resourceURL } from './store.js';
-import { parseCapture, parseResource } from './parser.js';
+import { Store, KINDS, startOfDay, resourceDisplayTitle, resourceHost, resourceHasLink, resourceURL } from './store.js';
+import { parseCapture, parseResource, suggestKind } from './parser.js';
 import { seed } from './sample.js';
 import { icon } from './icons.js';
 import { isPin, protect, reseal, unlock } from './vault.js';
@@ -46,7 +46,12 @@ function dueLabel(t) {
 
 const dayMonth = (iso) => { const d = new Date(iso); return d.getDate() + ' ' + MON[d.getMonth()]; };
 const PRIO_COLOR = ['transparent', 'var(--blue)', 'var(--amber)', 'var(--red)'];
-const KIND_ICON = { project: 'folder', event: 'star', learning: 'book', habit: 'repeat' };
+const KIND = {
+  project: { label: 'Project', blurb: 'Multi-step, over days', glyph: 'folder' },
+  learning: { label: 'Learning', blurb: 'Ongoing, no deadline', glyph: 'book' },
+  event: { label: 'Event', blurb: 'Happens on one day', glyph: 'star' },
+  task: { label: 'Task', blurb: 'A single thing to do', glyph: 'check' },
+};
 
 // ---- sidebar ------------------------------------------------------------
 
@@ -165,7 +170,13 @@ function taskRow(t) {
     meta.append(c);
   };
   if (store.due(t)) add(store.isOverdue(t) ? 'alert' : 'clock', dueLabel(t), store.isOverdue(t) ? 'late' : null);
-  if (KIND_ICON[t.kind]) add(KIND_ICON[t.kind], t.kind[0].toUpperCase() + t.kind.slice(1));
+  const kind = KIND[t.kind] ?? KIND.task;
+  const kindChip = el('button', 'chip kind');
+  kindChip.title = 'Change category';
+  kindChip.setAttribute('aria-label', 'Category: ' + kind.label + '. Change');
+  kindChip.append(icon(kind.glyph), kind.label);
+  kindChip.onclick = () => changeKind(t);
+  meta.append(kindChip);
   if (t.projectID) {
     const c = el('span', 'chip');
     const d = el('span', 'dot');
@@ -183,7 +194,7 @@ function taskRow(t) {
     const c = el('span', 'tagchip', tag.name);
     meta.append(c);
   }
-  if (meta.children.length) body.append(meta);
+  body.append(meta);
 
   if (cps.length) {
     const list = el('div', 'cps');
@@ -409,7 +420,7 @@ function calendarView(view) {
   i.placeholder = 'Add to this day';
   i.setAttribute('aria-label', 'Add a task on ' + longDay(calDay));
   i.onkeydown = (e) => {
-    if (e.key === 'Enter' && addCaptured(i.value, calDay)) $('.agenda .paste input').focus();
+    if (e.key === 'Enter' && addCaptured(i.value, { day: calDay })) $('.agenda .paste input').focus();
   };
   add.append(icon('plus'), i);
   agenda.append(add);
@@ -465,7 +476,9 @@ function topicCard(t) {
   del.onclick = async () => {
     if (await ask({ title: 'Delete “' + t.title + '”?', body: 'Its links go with it. This can’t be undone.', ok: 'Delete', danger: true })) store.remove(t.id);
   };
-  head.append(spacer, del);
+  const recat = iconButton('pencil', 'Change category', 'quiet');
+  recat.onclick = () => changeKind(t);
+  head.append(spacer, recat, del);
   card.append(head);
 
   if (openTopics.has(t.id) || query) {
@@ -1217,10 +1230,67 @@ function ask({ title, body, input, placeholder = '', ok = 'OK', danger = false, 
 
 const tell = (title, body) => ask({ title, body, cancel: false });
 
+// ---- categories ---------------------------------------------------------
+
+/** One button per category. Radios, so the arrow keys work. */
+function kindPicker(legend, onPick) {
+  const set = el('fieldset', 'kinds');
+  set.append(el('legend', null, legend));
+  const radios = {};
+  for (const k of KINDS) {
+    const r = radios[k] = el('input');
+    Object.assign(r, { type: 'radio', name: 'kind', value: k });
+    r.onclick = () => onPick(k);
+    const name = el('span', 'name');
+    name.append(icon(KIND[k].glyph), KIND[k].label);
+    const l = el('label');
+    l.append(r, name, el('small', null, KIND[k].blurb));
+    set.append(l);
+  }
+  return { set, radios };
+}
+
+/** Files something under another category. As on the Mac, its dates stay as they are. */
+function changeKind(t) {
+  const box = modal('ask recat');
+  const form = el('form');
+  let kind = KIND[t.kind] ? t.kind : 'task';
+  const { set, radios } = kindPicker('Choose a category', (k) => { kind = k; });
+  radios[kind].checked = true;
+  const no = el('button', 'btn ghost', 'Cancel');
+  no.type = 'button';
+  no.onclick = () => box.close();
+  const acts = el('div', 'ask-actions');
+  acts.append(no, el('button', 'btn', 'Save'));
+  form.append(el('h3', null, t.title), set, acts);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    box.close();
+    if (kind === t.kind) return;
+    store.update(t.id, { kind });
+    toast('Moved to ' + KIND[kind].label);
+  };
+  box.append(form);
+  box.showModal();
+  radios[kind].focus();
+}
+
+/** The category decides how a new item sits in time. The same rules as the Mac's commit(). */
+function placeInTime(kind, due) {
+  const now = new Date();
+  if (kind === 'project') {
+    const start = startOfDay(due && due < now ? due : now);
+    if (!due) { due = addDays(now, 7); due.setHours(18); }
+    return { due, start, status: 'backlog' };
+  }
+  if (kind === 'event' && !due) { due = startOfDay(now); due.setHours(9); }
+  return { due, start: null, status: kind === 'learning' ? 'active' : 'backlog' };
+}
+
 // ---- quick capture ------------------------------------------------------
 
-/** Adds a typed line as a task. A day picked on the calendar beats any date in the text. */
-function addCaptured(text, day) {
+/** Adds a typed line. A day picked on the calendar beats any date in the text. */
+function addCaptured(text, { day, kind = 'task' } = {}) {
   const p = parseCapture(text);
   if (!p.title) return null;
   let due = p.due;
@@ -1234,14 +1304,17 @@ function addCaptured(text, day) {
     ? store.projects.find((x) => x.name.toLowerCase().startsWith(p.projectQuery.toLowerCase()))
       ?? store.addProject(p.projectQuery)
     : null;
+  const when = placeInTime(kind, due);
   return store.add({
     title: p.title,
-    due: due ? due.toISOString() : undefined,
+    kind,
+    status: when.status,
+    start: when.start?.toISOString(),
+    due: when.due?.toISOString(),
     priority: p.priority,
     estimateHours: p.estimateHours ?? undefined,
     projectID: proj?.id,
     tagIDs: p.tagNames.map((n) => store.tagNamed(n).id),
-    status: 'active',
   });
 }
 
@@ -1255,17 +1328,25 @@ function openCapture() {
   const legend = el('div', 'legend');
   legend.innerHTML = '<span>Add <kbd>#tag</kbd> <kbd>@project</kbd> <kbd>!high</kbd> <kbd>~2h</kbd> <kbd>fri 5pm</kbd></span>' +
                      '<span><kbd>Enter</kbd> to add</span>';
-  box.append(input, hints, legend);
+  let chosen = null;
+  const { set, radios } = kindPicker('What is it?', (k) => { chosen = k; preview(); });
+  const kindOf = (p) => chosen ?? suggestKind(p);
+  // After a mouse click, carry on typing. The arrow keys stay on the choices.
+  set.onclick = (e) => { if (e.detail) input.focus(); };
+  box.append(input, set, hints, legend);
   box.showModal();
   input.focus();
 
   const preview = () => {
     const p = parseCapture(input.value);
+    const kind = kindOf(p);
+    radios[kind].checked = true;
     hints.replaceChildren();
-    if (p.due) {
-      const h = el('span', 'hint date', p.due.toLocaleString(undefined,
+    const due = p.title ? placeInTime(kind, p.due).due : p.due;
+    if (due) {
+      const h = el('span', 'hint date', due.toLocaleString(undefined,
         { weekday: 'short', day: 'numeric', month: 'short',
-          ...(p.due.getHours() || p.due.getMinutes() ? { hour: '2-digit', minute: '2-digit' } : {}) }));
+          ...(due.getHours() || due.getMinutes() ? { hour: '2-digit', minute: '2-digit' } : {}) }));
       hints.append(h);
     }
     p.hints.forEach((t) => hints.append(el('span', 'hint', t)));
@@ -1275,10 +1356,11 @@ function openCapture() {
 
   const close = () => box.close();
   input.oninput = preview;
-  input.onkeydown = (e) => {
-    const t = e.key === 'Enter' && addCaptured(input.value);
+  box.onkeydown = (e) => {
+    const t = e.key === 'Enter' && addCaptured(input.value, { kind: kindOf(parseCapture(input.value)) });
     if (!t) return;
-    toast('Added “' + t.title + '”');
+    if (t.kind === 'learning') openTopics.add(t.id);
+    toast('Added “' + t.title + '” to ' + KIND[t.kind].label);
     close();
   };
   preview();

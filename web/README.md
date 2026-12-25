@@ -45,7 +45,8 @@ Today, Calendar (drag a task to another day to reschedule it), a List /
 Timeline switch on every task list (the Mac app's Gantt chart, showing what
 that list shows: drag bars and their ends), Documents
 (notes, each optionally encrypted with a 4-digit PIN; see vault.js), Upcoming,
-Learning, All tasks, projects, tags, quick capture with the full date parser,
+Learning, All tasks, projects, tags, quick capture with the full date parser
+and a category for each item (project, learning, event or task),
 checkpoints, both themes, import and export.
 
 Not yet ported: the board view, task detail pages,

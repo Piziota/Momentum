@@ -135,7 +135,8 @@ Every new task asks what kind of thing it is, and the answer changes how it beha
 
 The capture box pre-selects a guess — a time of day suggests an Event, words like *learn*, *read*
 or *course* suggest Learning, a long estimate suggests a Project — and you click another if it
-guessed wrong.
+guessed wrong. To change it later, use the category on the task itself: its menu on the Mac, the
+category under its title on Windows.
 
 ### Learning
 

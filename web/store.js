@@ -9,7 +9,8 @@ const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
       return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
     }).toUpperCase());
 
-export const KINDS = ['task', 'project', 'event', 'learning', 'habit'];
+// The Mac app's four categories, in its order. It cannot open a store with any other.
+export const KINDS = ['project', 'learning', 'event', 'task'];
 export const STATUSES = ['backlog', 'active', 'waiting', 'done'];
 export const PRIORITIES = ['none', 'low', 'medium', 'high'];
 
@@ -61,7 +62,9 @@ export class Store {
     this.projects = snap.projects ?? [];
     this.tasks = (snap.tasks ?? []).map((t) => ({
       checkpoints: [], pages: [], dependsOn: [], tagIDs: [], values: {},
-      notes: '', priority: 0, kind: 'task', status: 'backlog', ...t,
+      notes: '', priority: 0, status: 'backlog',
+      // Tasks from before categories existed: the Mac app reads them the same way.
+      kind: t.start || t.checkpoints?.length ? 'project' : 'task', ...t,
     }));
     this.tags = snap.tags ?? [];
     this.documents = snap.documents ?? [];

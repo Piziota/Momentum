@@ -193,6 +193,15 @@ export function parseCapture(raw) {
   return out;
 }
 
+/** What a captured line looks like, unless you say otherwise. Port of suggestedKind in QuickAdd.swift. */
+export function suggestKind(p) {
+  const words = p.title.toLowerCase();
+  if (words.startsWith('learn') || /read |course|study|practice|tutorial/.test(words)) return 'learning';
+  if (p.due && (p.due.getHours() || p.due.getMinutes())) return 'event';
+  if (p.estimateHours >= 4) return 'project';
+  return 'task';
+}
+
 /** Port of Resource.parse — finds the link anywhere in the line. */
 export function parseResource(raw) {
   const flat = raw.replace(/[\r\n]+/g, ' ').trim();
